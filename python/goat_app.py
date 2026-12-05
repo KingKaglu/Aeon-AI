@@ -1670,7 +1670,7 @@ class TtsPipeline:
                         except Exception:  # noqa: BLE001
                             pass
                 self._tap(text, samples)
-                if getattr(self, "local_mute", False):
+                if getattr(self, "local_mute", False) or getattr(self, "text_only", False):
                     samples = np.zeros_like(samples)
                     left = max(0, self._queued_end - self.audio.played_samples)
                     self.muted_until = time.monotonic() + left / 16000 + 1.5
@@ -2004,6 +2004,12 @@ class GoatApp:
     def _route(self, origin, mic=False):
         if origin is None:
             return   # GOAT's own note, not him: the voice stays where it is
+        try:
+            # Telegram turns (his order 2026-12-05): answer in the chat only,
+            # the laptop stays silent; any other input of his brings the voice back.
+            self.tts.text_only = origin == "telegram"
+        except Exception:  # noqa: BLE001 — tests build GoatApp without tts
+            pass
         if mic and origin == "laptop" and self.reply_to == "phone":
             # laptop MIC alone must not steal the voice from a phone he used
             # in the last 30 s (the mic hears him twice / the phone speaker).
