@@ -5716,10 +5716,22 @@ class GoatApp:
             self.phone = None
             print(f"[phone] not started: {e}")
 
+    async def _start_telegram(self):
+        """Telegram bot bridge (telegram_bridge.py). Off unless configured;
+        failure leaves GOAT intact."""
+        try:
+            import telegram_bridge
+            tg = telegram_bridge.TelegramBridge(self)
+            if await tg.start():
+                self.telegram = tg
+        except Exception as e:  # noqa: BLE001
+            print(f"[telegram] not started: {e}")
+
     async def run(self):
         self.loop = asyncio.get_running_loop()
         self.loop.set_exception_handler(_loop_errors)
         asyncio.create_task(self._start_phone())
+        asyncio.create_task(self._start_telegram())
         # Away-time, read BEFORE this boot's init overwrites the session
         # file: its mtime is when the LAST session was live.
         away_h = None
