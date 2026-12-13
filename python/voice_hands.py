@@ -957,6 +957,8 @@ DECLS = [
          "steps": {"type": "array", "items": {"type": "object", "properties": {
              "action": {"type": "string"}, "text": {"type": "string"},
              "target": {"type": "string"}, "seconds": {"type": "number"},
+             "op": {"type": "string"}, "match": {"type": "string"},
+             "value": {"type": "string"},
              "x": {"type": "integer"}, "y": {"type": "integer"},
              "clicks": {"type": "integer"}, "optional": {"type": "boolean"}},
              "required": ["action"]}}}}},

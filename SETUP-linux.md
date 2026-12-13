@@ -105,3 +105,13 @@ and `sys.platform` branches next to the Windows code, which is untouched.
 - **Phone LAN access**: Linux has no "Private network" flag, so your home
   Wi-Fi gets in once you trust it: `python/phone_qr.py trust-lan`.
   Tailscale works as on Windows.
+
+## Aeon Web Hands (browser extension, 2026-12-13)
+Lets Aeon click and read web pages in YOUR everyday browser by what they say
+(no screenshots, no OCR). Chrome, Brave, Edge, Chromium.
+1. `python3 python/web_bridge.py install` (writes the private token into
+   `browser-ext/aeon-web/config.js`, gitignored).
+2. Open `chrome://extensions` (or `brave://extensions`), turn on Developer mode,
+   **Load unpacked** -> the `browser-ext/aeon-web` folder.
+3. Restart Aeon. `python3 python/web_bridge.py status` should say `"connected": true`.
+Off switch: `GOAT_WEB_BRIDGE=off`. Port: `GOAT_WEB_PORT` (default 8799).

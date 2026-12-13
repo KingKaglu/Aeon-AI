@@ -81,3 +81,6 @@ python/update-notice.txt
 # avatar models (third-party, non-commercial licence; not for the public repo)
 python/avatar3d/*.glb
 python/avatar3d/photo/
+
+# Aeon Web Hands: token baked in by web_bridge.py install
+browser-ext/aeon-web/config.js

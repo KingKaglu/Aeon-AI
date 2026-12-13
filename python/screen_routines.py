@@ -58,6 +58,16 @@ BUILTIN: dict[str, dict] = {
              "optional": True},
             {"action": "key", "text": "ctrl+0", "optional": True},
         ],
+        # With the Aeon Web Hands extension: the same path by DOM, no pixels.
+        "web_steps": [
+            {"action": "web", "op": "activate", "match": "tiktok"},
+            {"action": "web", "op": "click_text", "match": "tiktok", "text": "More"},
+            {"action": "web", "op": "click_text", "match": "tiktok",
+             "text": "Log out", "label": "Log out"},
+            {"action": "web", "op": "click_text", "match": "tiktok",
+             "text": "Log out", "label": "Log out", "seconds": 2,
+             "optional": True},
+        ],
         "note": "TikTok tab must be open in a browser window",
     },
 }
@@ -199,10 +209,14 @@ def _stats(name: str) -> dict:
     return _load().get(name) or {}
 
 
-def steps_for(name: str) -> list | str:
+def steps_for(name: str, web: bool = False) -> list | str:
+    """The steps to run. web=True (the extension is connected) prefers the
+    routine's DOM path when it has one."""
     r = get(name)
     if r is None:
         return f"no routine {name!r}; known: {', '.join(names()) or 'none'}"
+    if web and isinstance(r.get("web_steps"), list) and r["web_steps"]:
+        return list(r["web_steps"])
     return list(r["steps"])
 
 

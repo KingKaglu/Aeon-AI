@@ -42,6 +42,7 @@ import screen_hands
 import screen_policy
 import screen_routines
 import screen_sense
+import web_bridge
 
 LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                         "screen-actions.jsonl")
@@ -264,7 +265,7 @@ COMPUTER_SCHEMA = {
                      "cursor", "pixel", "monitors", "wait", "log",
                      "hide_self", "show_self", "hover_text",
                      "routine_run", "routine_save", "routines",
-                     "routine_forget"],
+                     "routine_forget", "web"],
             "description": "What to do. See the tool description.",
         },
         "name": {"type": "string",
@@ -680,10 +681,18 @@ async def run_routine(name: str) -> tuple[dict, bool, int]:
     """Run a saved routine in one local go: GOAT steps aside, the steps run
     through _do (every step still gated), GOAT comes back even on failure.
     Returns (tool result, ok, ms) and counts the run."""
-    steps = screen_routines.steps_for(name)
+    web = web_bridge.ready()
+    steps = screen_routines.steps_for(name, web=web)
     if isinstance(steps, str):
         return _fail(steps), False, 0
     t0 = time.monotonic()
+    if all(str(st.get("action")) == "web" for st in steps):
+        # Pure DOM path: nothing to step aside for.
+        res = await _do({"steps": steps})
+        ok = not res.get("isError")
+        ms = int((time.monotonic() - t0) * 1000)
+        screen_routines.record(name, ok, ms)
+        return res, ok, ms
     aside = False
     try:
         try:
@@ -711,6 +720,16 @@ async def _computer(args: dict, patience: float = 0.0) -> dict:
         return _fail("action is required")
     if action == "do":
         return await _do(args)
+    if action == "web":
+        # A browser action as a do step / routine step: {"action":"web",
+        # "op":"click_text","match":"tiktok","text":"Log out"}.
+        op = str(args.get("op") or "").strip().lower()
+        if not op:
+            return _fail('web step needs op (click_text, find, hover, fill, '
+                         'wait_for, text, open, activate, navigate)')
+        sub = {k: v for k, v in args.items() if k not in ("action", "op")}
+        sub["action"] = op
+        return await browser.handler(sub)
     if action == "routines":
         return _text(screen_routines.listing())
     if action == "routine_run":
@@ -954,12 +973,22 @@ BROWSER_SCHEMA = {
             "type": "string",
             "enum": ["status", "launch", "tabs", "open", "activate", "close",
                      "navigate", "text", "eval", "click", "fill", "coords", "quit",
-                     "windows", "tabsearch"],
+                     "windows", "tabsearch", "click_text", "find", "hover",
+                     "wait_for"],
             "description": "What to do. See the tool description.",
         },
         "match": {"type": "string",
                   "description": "Which tab: id, title fragment, or URL fragment."},
         "url": {"type": "string", "description": "Page to open or navigate to."},
+        "text": {"type": "string",
+                 "description": "click_text / find / hover / wait_for / fill: "
+                                "what the element SAYS (button text, aria-label, "
+                                "placeholder), e.g. \"Log out\"."},
+        "nth": {"type": "integer",
+                "description": "click_text: which match, 1-based (default 1)."},
+        "seconds": {"type": "number",
+                    "description": "click_text/hover/fill: wait this long for the "
+                                   "text to appear (default 3); wait_for: timeout."},
         "expression": {"type": "string", "description": "JavaScript to evaluate."},
         "selector": {"type": "string", "description": "CSS selector of an element."},
         "value": {"type": "string", "description": "Value for `fill`."},
@@ -976,6 +1005,22 @@ BROWSER_SCHEMA = {
 }
 
 BROWSER_DESC = """Drive the browser as tabs and elements, not as pixels.
+
+HIS OWN BROWSER FIRST (Aeon Web Hands extension, 2026-12-13): when `status`
+says the extension is connected, every action below runs inside HIS everyday
+browser with his sign-ins, in milliseconds, no screenshots:
+  click_text - match=tab text="Log out": click the element that SAYS that
+               (waits up to seconds=3 for it; hover menus are opened by the
+               hover the click sends first). nth=2 for the second match.
+  find       - match=... text=...: what on the page says that, no click.
+  hover      - match=... text=...: open a menu that opens on hover.
+  fill       - match=... text="Email" value=...: the field labelled so
+               (or selector=...).
+  wait_for   - match=... text=... seconds=N.
+  text / tabs / open / activate / close / navigate - as below.
+match = tab title or URL fragment ("tiktok"), or "active". For ANY web page
+use these, never `computer` screenshots/OCR. A web job is usually ONE call
+per click, and a known path is a `computer` routine with web steps.
 
 Far more reliable than clicking a tab strip: tabs are addressed by title or URL
 fragment, and page elements by CSS selector, so nothing breaks when the layout
@@ -1009,12 +1054,129 @@ actions:
 """
 
 
+_WEB_ACTIONS = ("status", "tabs", "open", "activate", "focus", "close",
+                "navigate", "text", "click", "click_selector", "fill",
+                "fill_selector", "type", "click_text", "find", "hover",
+                "wait_for")
+
+
+async def _web(action: str, args: dict) -> dict:
+    """One browser action through the extension (his everyday browser)."""
+    br = web_bridge.get()
+    match = str(args.get("match") or "active")
+    t0 = time.monotonic()
+    try:
+        if action == "status":
+            h = br.hello or {}
+            return _text(f"Aeon Web Hands connected (extension {h.get('version', '?')})"
+                         " — his everyday browser, by text, no screenshots.")
+        if action == "tabs":
+            tabs = await br.acall("tabs")
+            return _text(f"{len(tabs)} tabs:\n" + "\n".join(
+                f"- [{t['id']}] {'*' if t['active'] else ' '} {t['title'][:64]!r}  "
+                f"{t['url'][:90]}" for t in tabs))
+        if action == "open":
+            if not args.get("url"):
+                return _fail("open needs url")
+            t = await br.acall("open", url=screen_browser._url(str(args["url"])))
+            return _text(f"opened {t['title'][:60]!r} {t['url'][:90]}")
+        if action in ("activate", "focus"):
+            t = await br.acall("activate", match=match)
+            return _text(f"on {t['title'][:70]!r}")
+        if action == "close":
+            t = await br.acall("close", match=match)
+            return _text(f"closed {t['title'][:70]!r}")
+        if action == "navigate":
+            if not args.get("url"):
+                return _fail("navigate needs url")
+            t = await br.acall("navigate", match=match,
+                               url=screen_browser._url(str(args["url"])))
+            return _text(f"{t['title'][:60]!r} is now at {t['url'][:90]}")
+        if action == "text":
+            r = await br.acall("text", match=match, limit=int(args.get("limit") or 6000))
+            return _text(f"{r['title'][:70]!r} {r['url'][:90]}\n{r['text'] or '(empty)'}")
+        if action == "find":
+            want = args.get("text") or args.get("value")
+            if not want:
+                return _fail('find needs text="what it says"')
+            r = await br.acall("find", match=match, text=str(want))
+            if not r.get("count"):
+                return _text(f"{want!r} is not on the page")
+            return _text("\n".join(
+                f"{i}. {h['tag']}{'/' + h['role'] if h['role'] else ''} {h['text']!r} "
+                f"at viewport ({h['x']},{h['y']})" + ("" if h['interactive'] else " [not clickable]")
+                for i, h in enumerate(r["hits"], 1)))
+        if action == "wait_for":
+            r = await br.acall("wait_for", match=match, text=args.get("text"),
+                               gone=args.get("gone"),
+                               seconds=float(args.get("seconds") or 10),
+                               timeout=float(args.get("seconds") or 10) + 5)
+            return _text(f"seen after {r.get('after_ms', 0)} ms")
+
+        # The acting ones: click / hover / fill, by text or selector. Gate
+        # first, on what the element says (or the selector/value).
+        op = {"click_selector": "click", "fill_selector": "fill",
+              "type": "fill", "click_text": "click"}.get(action, action)
+        want = args.get("text")
+        sel = args.get("selector")
+        if not want and not sel:
+            return _fail(f"{action} needs text=\"what it says\" or selector=...")
+        if op != "hover":
+            blocked = _gate("click_text" if op == "click" else "fill_selector",
+                            {"label": str(want or sel), "text": str(want or ""),
+                             "value": str(args.get("value") or ""),
+                             "confirm": args.get("confirm")})
+            if blocked:
+                return _fail(blocked)
+        kw = {"match": match, "seconds": float(args.get("seconds") or 3)}
+        if want:
+            kw["text"] = str(want)
+        if sel:
+            kw["selector"] = str(sel)
+        if args.get("nth"):
+            kw["nth"] = int(args["nth"])
+        if op == "fill":
+            kw["value"] = str(args.get("value") or "")
+        r = await br.acall(op, timeout=kw["seconds"] + 15, **kw)
+        ms = int((time.monotonic() - t0) * 1000)
+        _record({"tool": "browser", "action": f"web_{op}", "status": "ok", "ms": ms,
+                 "what": f"web {op} {str(want or sel)[:40]!r} in {r['tab']['title'][:30]!r}"})
+        more = f" ({r['others']} other matches)" if r.get("others") else ""
+        if op == "fill":
+            return _text(f"filled {r.get('field')!r} in {r['tab']['title'][:50]!r}")
+        if op == "hover":
+            return _text(f"hovering {r.get('text')!r}")
+        # Let the page react, then say where we are (a click often navigates).
+        await asyncio.sleep(0.4)
+        try:
+            now = await br.acall("info", match=str(r["tab"]["id"]), timeout=3)
+            where = f" Tab is now {now['title'][:50]!r} {now['url'][:80]}"
+        except web_bridge.WebError:
+            where = ""
+        return _text(f"clicked {r.get('tag', '')} {r.get('text')!r}{more} in {ms} ms.{where}")
+    except web_bridge.WebError as exc:
+        _record({"tool": "browser", "action": f"web_{action}", "status": "error",
+                 "what": f"web {action}", "error": str(exc)})
+        return _fail(f"{action}: {exc}")
+    except asyncio.TimeoutError:
+        return _fail(f"{action}: the browser didn't answer in time")
+
+
 @tool("browser", BROWSER_DESC, BROWSER_SCHEMA)
 async def browser(args: dict) -> dict:
     action = str(args.get("action", "")).strip().lower()
     if not action:
         return _fail("action is required")
     b = screen_browser
+
+    if web_bridge.ready() and action in _WEB_ACTIONS:
+        return await _web(action, args)
+    if action in ("click_text", "find", "hover", "wait_for"):
+        return _fail("the Aeon Web Hands extension isn't connected, so the page "
+                     "can't be read by text. Use selector click/fill on GOAT's "
+                     "own browser, or the computer tool. Setup: python "
+                     "web_bridge.py install, then Load unpacked "
+                     "browser-ext/aeon-web.")
 
     try:
         if action == "status":

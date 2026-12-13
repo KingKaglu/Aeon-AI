@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Aeon Web Hands",
+  "version": "1.0.0",
+  "description": "Lets Aeon, running on this computer, read and click pages in this browser by what they say - no screenshots.",
+  "permissions": ["tabs", "scripting", "alarms", "storage"],
+  "host_permissions": ["<all_urls>"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Aeon Web Hands"}
+}
