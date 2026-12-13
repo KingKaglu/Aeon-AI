@@ -77,6 +77,7 @@ import numpy as np  # noqa: E402
 from PySide6.QtCore import (
     QEasingCurve,
     QEvent,
+    QFileSystemWatcher,
     QPoint,
     QSize,
     QPointF,
@@ -85,6 +86,7 @@ from PySide6.QtCore import (
     QRectF,
     Qt,
     QTimer,
+    QUrl,
     QVariantAnimation,
     Signal,
 )
@@ -2211,6 +2213,14 @@ def line_icon(key: str, color: str, px: int = 20, on: bool = False) -> QIcon:
             p.setBrush(_qc(c.name(), 60))
             p.setPen(Qt.NoPen)
             p.drawEllipse(box.center(), px * 0.12, px * 0.12)
+    elif key == "holo":
+        # an orbit with a core and a satellite: Aeon Holo
+        p.drawEllipse(box.adjusted(0, px * 0.16, 0, -px * 0.16))
+        p.setBrush(c if on else _qc(c.name(), 150))
+        p.setPen(Qt.NoPen)
+        p.drawEllipse(box.center(), px * 0.11, px * 0.11)
+        p.drawEllipse(QPointF(box.right() - px * 0.04, box.center().y() - px * 0.08),
+                      px * 0.06, px * 0.06)
     elif key == "chat":
         p.drawRoundedRect(box.adjusted(0, 0, 0, -px * 0.12), px * 0.14, px * 0.14)
     elif key == "memory":
@@ -5813,6 +5823,126 @@ def _exclude_from_capture(w: QWidget):
         pass
 
 
+HOLO_HTML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "holo", "holo.html")
+
+
+class HoloPanel(QWidget):
+    """Aeon Holo (his order 2026-12-13: "like Jarvis — when I give a task I
+    want to SEE the process in the app; when I ask for a design, see it
+    there"). A Qt WebEngine view of holo/holo.html with two tabs:
+
+    - Mission: the running job as a live hologram, fed the same events as
+      the work column (work_start/step/think/done, brain, helpers, webhands).
+    - Show: whatever Aeon's `show` tool put up (a design, page, SVG, image),
+      reloaded every time the file changes on disk.
+
+    Events that arrive before the page has loaded are queued. The page stops
+    animating while it isn't on screen (holo.pause), so it costs nothing when
+    he's on another page. Without Qt WebEngine it says so instead."""
+
+    QUEUE_MAX = 400
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.view = None
+        self._ready = False
+        self._queue: list = []
+        self._shown: dict | None = None
+        self._active = False
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        self._watch = QFileSystemWatcher(self)
+        self._watch.fileChanged.connect(self._file_changed)
+        self._reload = QTimer(self)
+        self._reload.setSingleShot(True)
+        self._reload.setInterval(250)          # editors write in bursts
+        self._reload.timeout.connect(self._reshow)
+        try:
+            from PySide6.QtWebEngineCore import QWebEngineSettings
+            from PySide6.QtWebEngineWidgets import QWebEngineView
+            self.view = QWebEngineView(self)
+            st = self.view.settings()
+            st.setAttribute(QWebEngineSettings.LocalContentCanAccessFileUrls, True)
+            st.setAttribute(QWebEngineSettings.LocalContentCanAccessRemoteUrls, False)
+            self.view.page().setBackgroundColor(QColor("#04070d"))
+            self.view.loadFinished.connect(self._loaded)
+            self.view.setContextMenuPolicy(Qt.NoContextMenu)
+            self.view.setUrl(QUrl.fromLocalFile(HOLO_HTML))
+            lay.addWidget(self.view)
+        except Exception as e:  # noqa: BLE001 — no WebEngine: say so, don't crash
+            self.view = None
+            msg = QLabel(f"The Holo view needs Qt WebEngine (PySide6-Addons): {e}")
+            msg.setObjectName("workidle")
+            msg.setWordWrap(True)
+            msg.setAlignment(Qt.AlignCenter)
+            lay.addWidget(msg)
+
+    # ---- page plumbing ----
+    def _loaded(self, ok: bool):
+        self._ready = bool(ok)
+        if not ok:
+            return
+        q, self._queue = self._queue, []
+        for js in q:
+            self.view.page().runJavaScript(js)
+        self._js(f"window.holo && holo.pause({'false' if self._active else 'true'})")
+
+    def _js(self, js: str):
+        if self.view is None:
+            return
+        if self._ready:
+            self.view.page().runJavaScript(js)
+        else:
+            self._queue.append(js)
+            if len(self._queue) > self.QUEUE_MAX:
+                # keep the job's start, drop the oldest middle steps
+                self._queue = self._queue[:1] + self._queue[-(self.QUEUE_MAX - 1):]
+
+    def feed(self, kind: str, data: str):
+        """One engine event into the hologram."""
+        if kind == "work_start":
+            self._queue = []                   # an old job's backlog is moot
+        self._js(f"window.holo && holo.event({json.dumps(kind)}, "
+                 f"{json.dumps(str(data), ensure_ascii=False)})")
+
+    def set_active(self, on: bool):
+        self._active = bool(on)
+        self._js(f"window.holo && holo.pause({'false' if on else 'true'})")
+
+    # ---- show ----
+    def show_design(self, tgt: dict):
+        """Put a design on the Show tab and keep it in sync with its file."""
+        old = (self._shown or {}).get("source")
+        if old and old in self._watch.files():
+            self._watch.removePath(old)
+        self._shown = dict(tgt)
+        src = tgt.get("source") or tgt.get("path")
+        if src and os.path.exists(src):
+            self._watch.addPath(src)
+        self.feed("show", json.dumps(tgt, ensure_ascii=False))
+
+    def _file_changed(self, path: str):
+        # Editors often replace the file: watch the new one too.
+        if os.path.exists(path) and path not in self._watch.files():
+            self._watch.addPath(path)
+        self._reload.start()
+
+    def _reshow(self):
+        tgt = self._shown
+        if not tgt:
+            return
+        src = tgt.get("source")
+        if src and src != tgt.get("path") and os.path.exists(src):
+            # a .md/.txt is shown through a generated page: rebuild it
+            try:
+                import screen_tools
+                tgt = screen_tools.show_target({"path": src, "title": tgt.get("title")})
+            except Exception:  # noqa: BLE001
+                pass
+        self.feed("show", json.dumps(tgt, ensure_ascii=False))
+
+
 class NavRail(QWidget):
     """The slim left rail; paints the accent tick beside the page that's on."""
 
@@ -5856,7 +5986,7 @@ class NavRail(QWidget):
 class GoatWindow(QWidget):
     event_sig = Signal(str, str)
 
-    PAGES = [("home", "Home"), ("chat", "Chat"), ("skills", "Skills"),
+    PAGES = [("home", "Home"), ("holo", "Holo"), ("chat", "Chat"), ("skills", "Skills"),
              ("files", "Files"), ("memory", "Memory"), ("tools", "Tools"),
              ("settings", "Settings")]
 
@@ -6086,6 +6216,8 @@ class GoatWindow(QWidget):
         self.stack = QStackedWidget()
         self.pages: dict[str, QWidget] = {}
         self.pages["home"] = self._build_home()
+        self.holo = HoloPanel(self)
+        self.pages["holo"] = self.holo
         self.pages["chat"] = self._build_chat()
         self.pages["skills"] = self._build_skills()
         self.pages["files"] = self._build_files()
@@ -7161,6 +7293,8 @@ class GoatWindow(QWidget):
         return min(round(SIDE_W * k), int(self.width() * 0.32))
 
     def _set_column(self, want: bool, animate: bool = True):
+        if want and getattr(self, "_page", "") == "holo" and not self._side_pinned:
+            return          # the Holo shows the job itself (show_page)
         if want == self._col_open:
             return
         self._col_open = want
@@ -7220,10 +7354,11 @@ class GoatWindow(QWidget):
         self.rail._peek(self.rail.underMouse())
         self.presence_mini.setVisible(not on)
         for key, b in self.nav.items():
-            b.setVisible(not on or key in ("home", "chat", "memory", "settings"))
+            b.setVisible(not on or key in ("home", "holo", "chat", "memory", "settings"))
             nl = getattr(self, "nav_labels", {}).get(key)
             if nl is not None:
-                nl.cell.setVisible(not on or key in ("home", "chat", "memory", "settings"))
+                nl.cell.setVisible(not on or key in ("home", "holo", "chat", "memory",
+                                                     "settings"))
         self.wordmark.setVisible(on)
         self.wordmark.setText(
             f"A&nbsp;E&nbsp;<span style='color:{t['work']}'>O</span>&nbsp;N")
@@ -7312,6 +7447,14 @@ class GoatWindow(QWidget):
             self._prev_page = self._page
         self._page = key
         self.stack.setCurrentWidget(self.pages[key])
+        if getattr(self, "holo", None) is not None:
+            self.holo.set_active(key == "holo")
+            # The Holo carries the job itself: the work card would sit on
+            # top of its telemetry, so it steps away there and comes back.
+            if key == "holo":
+                self._set_column(False)
+            elif self._prev_page == "holo":
+                self._auto_side()
         # v8 room: light pools where the presence sits on this page.
         self._glow_for_page()
         for k, b in self.nav.items():
@@ -9158,7 +9301,20 @@ class GoatWindow(QWidget):
     def post_event(self, kind: str, data: str):
         self.event_sig.emit(kind, str(data))
 
+    HOLO_EVENTS = ("work_start", "work_step", "work_tool", "work_think", "work_done",
+                   "work_fail", "brain", "helpers", "webhands")
+
     def _on_event(self, kind: str, data: str):
+        if kind in self.HOLO_EVENTS and getattr(self, "holo", None) is not None:
+            self.holo.feed(kind, data)
+            if kind == "work_start":
+                t_you, his = self._last_you
+                if his and time.time() - t_you < 120:
+                    self.holo.feed("said", his)
+                # Jarvis view (his order 2026-12-13): a job he gives from
+                # Home opens on the Holo; other pages stay put.
+                if self._page == "home" and self.cfg.get("holo_auto", True):
+                    QTimer.singleShot(0, lambda: self.show_page("holo"))
         if kind == "quit":
             # he said "shut down yourself": let the goodbye line play first
             print("[app] quitting on his order", flush=True)
@@ -9347,6 +9503,12 @@ class GoatWindow(QWidget):
             self._spark(back=False)
             self._set_column(True)
             QTimer.singleShot(420, self.work_panel.flash)
+        elif kind == "holo_show":
+            try:
+                self.holo.show_design(json.loads(data))
+                self.show_page("holo")
+            except (ValueError, AttributeError) as e:
+                print(f"[holo] show failed: {e}", flush=True)
         elif kind == "helpers":
             try:
                 items = json.loads(data)

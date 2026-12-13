@@ -1681,8 +1681,112 @@ def _probe(args: dict) -> str:
         f"{100 * counts[i] / total:.0f}%" for i in order)
 
 
-SERVER = create_sdk_mcp_server("screen", "1.0.0", [computer, browser, game])
+# --------------------------------------------------------------------------
+# show (2026-12-13, his order: "when I ask you to design something, the
+# visualization shows up in Aeon's app"): puts a page, SVG or image Aeon made
+# on the Holo panel's Show tab, and the panel reloads it whenever the file
+# changes, so he watches the design take shape.
+# --------------------------------------------------------------------------
+
+HOLO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "workspace", "holo")
+SHOW_EXT = {".html": "page", ".htm": "page", ".svg": "image", ".png": "image",
+            ".jpg": "image", ".jpeg": "image", ".gif": "image", ".webp": "image",
+            ".md": "page", ".txt": "page"}
+
+SHOW_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "path": {"type": "string",
+                 "description": "A file you made: .html/.svg/.png/.jpg/.gif/.webp/.md. "
+                                "Absolute, or relative to the workspace."},
+        "html": {"type": "string",
+                 "description": "Or a whole self-contained HTML document to show "
+                                "(saved to workspace/holo/<name>.html)."},
+        "name": {"type": "string",
+                 "description": "html: file name to save as, e.g. fasmetri-landing "
+                                "(same name = the panel updates in place)."},
+        "title": {"type": "string", "description": "One line shown under it."},
+    },
+    "additionalProperties": False,
+}
+
+SHOW_DESC = """Show Giorgi a visual you made, inside Aeon's own window (Holo panel,
+Show tab) — a design, mockup, page, diagram, chart, poster, image.
+
+Use it whenever the result of a job is something to LOOK at: after you write
+the HTML/SVG/image, call show with its path (or pass html= directly). The
+panel opens by itself and reloads the file every time you change it, so call
+show once and keep editing the same file — he watches it take shape.
+Self-contained files only (inline CSS/JS/SVG; no network fonts or CDNs)."""
+
+
+def _md_page(md: str, title: str) -> str:
+    import html as _h
+    body = _h.escape(md)
+    return ("<!doctype html><meta charset=utf-8><title>" + _h.escape(title) +
+            "</title><style>body{margin:0;padding:48px 64px;background:#0b1220;"
+            "color:#e6f1ff;font:16px/1.65 Inter,'Noto Sans Georgian',sans-serif}"
+            "pre{white-space:pre-wrap;font:inherit}</style><pre>" + body + "</pre>")
+
+
+def show_target(args: dict) -> dict:
+    """Resolve show's arguments to {url, path, kind, title, name} or raise."""
+    from pathlib import Path
+    title = str(args.get("title") or "").strip()[:120]
+    html = args.get("html")
+    if html:
+        name = re.sub(r"[^A-Za-z0-9_\-]+", "-", str(args.get("name") or title or "design"))
+        name = name.strip("-")[:60] or "design"
+        os.makedirs(HOLO_DIR, exist_ok=True)
+        path = os.path.join(HOLO_DIR, name + ".html")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(str(html))
+    else:
+        raw = str(args.get("path") or "").strip()
+        if not raw:
+            raise ValueError("show needs path= or html=")
+        p = Path(os.path.expanduser(raw))
+        if not p.is_absolute():
+            p = Path(os.path.dirname(HOLO_DIR)) / p
+        path = str(p.resolve())
+        if not os.path.isfile(path):
+            raise ValueError(f"no file at {path}")
+    ext = os.path.splitext(path)[1].lower()
+    kind = SHOW_EXT.get(ext)
+    if kind is None:
+        raise ValueError(f"can't show {ext or 'that'} files; use html, svg or an image")
+    shown = path
+    if ext in (".md", ".txt"):
+        os.makedirs(HOLO_DIR, exist_ok=True)
+        shown = os.path.join(HOLO_DIR, os.path.basename(path) + ".html")
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            page = _md_page(fh.read(), title or os.path.basename(path))
+        with open(shown, "w", encoding="utf-8") as fh:
+            fh.write(page)
+    return {"url": Path(shown).as_uri(), "path": shown, "source": path, "kind": kind,
+            "title": title or os.path.basename(path), "name": os.path.basename(path)}
+
+
+@tool("show", SHOW_DESC, SHOW_SCHEMA)
+async def show(args: dict) -> dict:
+    try:
+        tgt = show_target(args or {})
+    except (ValueError, OSError) as exc:
+        return _fail(f"show: {exc}")
+    if _emit:
+        try:
+            _emit("holo_show", json.dumps(tgt, ensure_ascii=False))
+        except Exception:  # noqa: BLE001
+            pass
+    _record({"tool": "show", "action": "show", "status": "ok",
+             "what": f"show {tgt['name'][:60]}"})
+    return _text(f"On his screen now (Holo → Show): {tgt['title']!r}. It reloads "
+                 "by itself when you edit the file — keep improving the same file.")
+
+
+SERVER = create_sdk_mcp_server("screen", "1.0.0", [computer, browser, game, show])
 
 # What the work brain must have allow-listed for the tools to be callable.
 TOOL_NAMES = ("mcp__screen__computer", "mcp__screen__browser",
-              "mcp__screen__game")
+              "mcp__screen__game", "mcp__screen__show")

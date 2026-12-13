@@ -79,6 +79,10 @@ working on GOAT's code. Background: `README.md`, `STATE.md` (dev journal), `AUDI
   `screen_tools.SCREEN_LOCK` = one mouse: never call `_computer` for an acting action from inside
   a locked path except through `_do` (asyncio.Lock is not re-entrant).
 
+- Holo (2026-12-13): `python/holo/holo.html` + `ui_qt.HoloPanel` (page "holo"). Engine events reach it via
+  GoatWindow._on_event (HOLO_EVENTS); `show` tool -> "holo_show". Check visual changes with
+  test_holo_ui.py and an offscreen grab; WebEngine needs QTWEBENGINE_CHROMIUM_FLAGS=--no-sandbox in CI.
+
 ## Awareness (2026-11-16)
 - `awareness.py` = what GOAT notices while he's silent: a stream of changes with fixed scores
   (`workspace/awareness/stream.jsonl`, app names only, never titles), a measured self-state,

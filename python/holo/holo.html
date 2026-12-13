@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aeon Holo</title>
+<!--
+  Aeon Holo (his order 2026-12-13: "like Jarvis — when I give a task I want to
+  SEE the process in the app, and when I ask for a design, see it there").
+  One page, two modes:
+    mission — the job as a live hologram: core, phase ring, step nodes on an
+              outward spiral, helpers as satellites, telemetry, thought ticker.
+    show    — a design/diagram/page/image Aeon made, framed, live-reloading.
+  Fed by ui_qt.HoloPanel through window.holo.event(kind, data) with the same
+  events the work column gets. ?demo=mission for a dry run.
+  No network: everything here is drawn locally.
+-->
+<style>
+  :root {
+    --bg0: #04070d; --bg1: #08101c;
+    --cyan: #5ee7ff; --cyan2: #2bb7e0; --lime: #d4f54a; --amber: #ffb547;
+    --red: #ff5a6e; --paper: #e6f1ff; --dim: #6f86a3; --faint: #2a3a52;
+    --mono: "JetBrains Mono", "DejaVu Sans Mono", ui-monospace, monospace;
+    --sans: "Inter", "Noto Sans Georgian", "DejaVu Sans", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: radial-gradient(120% 90% at 50% 45%, var(--bg1), var(--bg0) 70%);
+    color: var(--paper); font-family: var(--sans); overflow: hidden; user-select: none; }
+  canvas#fx { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+  /* frame: corner brackets + top bar */
+  .bracket { position: absolute; width: 34px; height: 34px; border: 1.5px solid var(--cyan); opacity: .55; }
+  .bracket.tl { left: 18px; top: 18px; border-right: 0; border-bottom: 0; }
+  .bracket.tr { right: 18px; top: 18px; border-left: 0; border-bottom: 0; }
+  .bracket.bl { left: 18px; bottom: 18px; border-right: 0; border-top: 0; }
+  .bracket.br { right: 18px; bottom: 18px; border-left: 0; border-top: 0; }
+
+  .top { position: absolute; left: 64px; right: 64px; top: 26px; display: flex; align-items: center; gap: 18px;
+    font: 500 11px/1 var(--mono); letter-spacing: .22em; color: var(--dim); text-transform: uppercase; }
+  .top .mark { color: var(--cyan); }
+  .top .tabs { display: flex; gap: 6px; margin-left: 14px; }
+  .top .tab { padding: 7px 12px; border: 1px solid var(--faint); border-radius: 999px; cursor: pointer; }
+  .top .tab.on { color: var(--bg0); background: var(--cyan); border-color: var(--cyan); }
+  .top .grow { flex: 1; }
+  .top .live { color: var(--lime); }
+  .top .live::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--lime); margin-right: 8px; box-shadow: 0 0 10px var(--lime); animation: blink 1.6s infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+
+  /* mission HUD */
+  #mission .title { position: absolute; left: 50%; top: 86px; transform: translateX(-50%); width: min(70%, 900px);
+    text-align: center; }
+  #mission .title h1 { margin: 0; font: 300 28px/1.25 var(--sans); letter-spacing: .01em; }
+  #mission .title .said { margin-top: 8px; font: 400 13px/1.4 var(--sans); color: var(--dim); font-style: italic; }
+  .panel { position: absolute; width: 270px; padding: 16px 18px; border: 1px solid rgba(94,231,255,.18);
+    background: linear-gradient(180deg, rgba(94,231,255,.06), rgba(94,231,255,.015)); border-radius: 14px;
+    backdrop-filter: blur(6px); }
+  .panel h3 { margin: 0 0 12px; font: 500 10px/1 var(--mono); letter-spacing: .24em; color: var(--cyan); text-transform: uppercase; }
+  .kv { display: flex; justify-content: space-between; font: 400 12px/1 var(--mono); color: var(--dim); padding: 6px 0;
+    border-bottom: 1px dashed rgba(111,134,163,.18); }
+  .kv b { color: var(--paper); font-weight: 500; }
+  .kv b.ok { color: var(--lime); } .kv b.warn { color: var(--amber); }
+  #telemetry { right: 56px; top: 150px; }
+  #helpersPanel { right: 56px; top: 372px; }
+  .hrow { font: 400 12px/1.35 var(--sans); padding: 7px 0; border-bottom: 1px dashed rgba(111,134,163,.18); }
+  .hrow .h { color: var(--paper); } .hrow .s { color: var(--dim); font: 400 11px/1.3 var(--mono); margin-top: 3px; }
+  .hrow .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px;
+    background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .hrow.done .dot { background: var(--lime); box-shadow: 0 0 8px var(--lime); }
+  .hrow.failed .dot { background: var(--red); box-shadow: 0 0 8px var(--red); }
+  #log { left: 56px; top: 150px; width: 300px; max-height: calc(100% - 300px); overflow: hidden; }
+  @media (max-width: 1500px) {
+    .panel { width: 228px; padding: 13px 14px; }
+    #log { left: 34px; width: 240px; } #telemetry, #helpersPanel { right: 34px; }
+    #mission .title h1 { font-size: 24px; }
+    .step, .hrow { font-size: 11.5px; }
+  }
+  .step { display: grid; grid-template-columns: 22px 1fr; gap: 8px; padding: 6px 0; font: 400 12px/1.35 var(--sans);
+    color: var(--dim); animation: in .5s ease-out; }
+  .step .n { font: 500 10px/1.6 var(--mono); color: var(--faint); }
+  .step.cur { color: var(--paper); } .step.cur .n { color: var(--cyan); }
+  @keyframes in { from { opacity: 0; transform: translateX(-10px); } }
+  #thought { position: absolute; left: 50%; bottom: 46px; transform: translateX(-50%); width: min(64%, 820px);
+    text-align: center; font: 400 13px/1.5 var(--mono); color: var(--cyan2); opacity: .85; min-height: 40px; }
+  #thought::after { content: "▍"; animation: blink 1s infinite; color: var(--cyan); }
+  #status { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); font: 500 11px/1 var(--mono);
+    letter-spacing: .3em; color: var(--dim); text-transform: uppercase; }
+  #status.done { color: var(--lime); } #status.failed { color: var(--red); }
+
+  /* show mode */
+  #show { position: absolute; inset: 0; display: none; }
+  #show .stage { position: absolute; left: 64px; right: 64px; top: 78px; bottom: 56px; border-radius: 16px;
+    border: 1px solid rgba(94,231,255,.22); overflow: hidden; background: #fff;
+    box-shadow: 0 0 0 1px rgba(94,231,255,.05), 0 30px 120px rgba(43,183,224,.18); }
+  #show iframe, #show img { width: 100%; height: 100%; border: 0; display: block; object-fit: contain; background: #0b1220; }
+  #show .scan { position: absolute; left: 0; right: 0; height: 120px; top: -120px; pointer-events: none;
+    background: linear-gradient(180deg, transparent, rgba(94,231,255,.22), transparent); }
+  #show .scan.go { animation: scan 1.1s ease-out; }
+  @keyframes scan { to { top: 100%; } }
+  #show .cap { position: absolute; left: 64px; right: 64px; bottom: 22px; display: flex; gap: 14px;
+    font: 400 11px/1 var(--mono); color: var(--dim); letter-spacing: .12em; }
+  #show .cap .t { color: var(--paper); letter-spacing: .04em; font: 500 13px/1 var(--sans); }
+  #show .empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--dim); font: 400 14px/1.6 var(--sans); text-align: center; background: var(--bg0); }
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas>
+<div class="bracket tl"></div><div class="bracket tr"></div><div class="bracket bl"></div><div class="bracket br"></div>
+
+<div class="top">
+  <span class="mark">AEON · HOLO</span>
+  <div class="tabs"><span class="tab on" data-m="mission">Mission</span><span class="tab" data-m="show">Show</span></div>
+  <span class="grow"></span>
+  <span id="clock">00:00</span>
+  <span id="liveTag" class="live">live</span>
+</div>
+
+<div id="mission">
+  <div class="title"><h1 id="task">Standing by</h1><div class="said" id="said"></div></div>
+  <div class="panel" id="log"><h3>Steps</h3><div id="steps"></div></div>
+  <div class="panel" id="telemetry"><h3>Telemetry</h3>
+    <div class="kv"><span>brain</span><b id="tBrain">—</b></div>
+    <div class="kv"><span>thinking</span><b id="tThink">—</b></div>
+    <div class="kv"><span>steps</span><b id="tSteps">0</b></div>
+    <div class="kv"><span>elapsed</span><b id="tTime">0:00</b></div>
+    <div class="kv"><span>web hands</span><b id="tWeb">—</b></div>
+    <div class="kv"><span>routines</span><b id="tRout">—</b></div>
+  </div>
+  <div class="panel" id="helpersPanel"><h3>Helpers</h3><div id="helpers"><div class="hrow"><span class="s">none running</span></div></div></div>
+  <div id="status">idle</div>
+  <div id="thought"></div>
+</div>
+
+<div id="show">
+  <div class="stage"><div class="empty" id="showEmpty">Ask Aeon to design something —<br>it appears here, live.</div>
+    <iframe id="frame" style="display:none"></iframe><img id="img" style="display:none"><div class="scan" id="scan"></div></div>
+  <div class="cap"><span class="t" id="showTitle"></span><span id="showPath"></span><span class="grow" style="flex:1"></span><span id="showWhen"></span></div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const cv = $("fx"), cx = cv.getContext("2d");
+  let W = 0, H = 0, DPR = Math.max(1, window.devicePixelRatio || 1);
+  const S = {
+    mode: "mission", task: "", said: "", state: "idle", t0: 0, tEnd: 0,
+    steps: [], helpers: [], phase: 0, think: "", brain: "", effort: "",
+    web: null, pulse: 0,
+  };
+  const PHASES = ["UNDERSTAND", "LOOK", "DO", "CHECK", "REPORT"];
+
+  function resize() {
+    W = innerWidth; H = innerHeight;
+    cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  addEventListener("resize", resize); resize();
+
+  // ---- phase from a step line (same idea as ui_qt._task_phase) ----
+  function phaseOf(line) {
+    const l = line.toLowerCase();
+    if (/read|grep|glob|find|search|look|live|text|tabs|status|webfetch|websearch/.test(l)) return 1;
+    if (/test|check|verify|wait_for|screenshot|run_tests/.test(l)) return 3;
+    if (/click|type|key|fill|edit|write|bash|open|navigate|do |hover|routine/.test(l)) return 2;
+    return 1;
+  }
+  function short(line) {
+    line = String(line).replace(/mcp__screen__/g, "").replace(/\s+/g, " ").trim();
+    return line.length > 64 ? line.slice(0, 63) + "…" : line;
+  }
+
+  // ---- layout of step nodes: an outward spiral around the core ----
+  // Steps sit on an ellipse between the side panels, oldest at the top,
+  // going clockwise; the labels point outward so they never cross the core.
+  // The free band between the side panels, measured (the window can be
+  // any size): nodes and their labels live inside it.
+  let band = [380, 1060];
+  function measure() {
+    const l = $("log").getBoundingClientRect(), r = $("telemetry").getBoundingClientRect();
+    band = [l.right + 16, r.left - 16];
+  }
+  addEventListener("resize", measure);
+  function orbit() {
+    const half = (band[1] - band[0]) / 2;
+    const rx = Math.max(170, Math.min(half - 110, 400)), ry = Math.max(150, Math.min(H / 2 - 200, 250));
+    return [rx, ry];
+  }
+  function nodePos(i, cxp, cyp) {
+    const [rx, ry] = orbit();
+    const a = -Math.PI / 2 + i * (Math.PI * 2 / 14);
+    return [cxp + Math.cos(a) * rx, cyp + Math.sin(a) * ry];
+  }
+
+  // ---- drawing ----
+  const stars = Array.from({length: 140}, () => [Math.random(), Math.random(), Math.random() * 1.2 + .2]);
+  function draw(t) {
+    cx.clearRect(0, 0, W, H);
+    // grid + stars
+    cx.strokeStyle = "rgba(94,231,255,0.035)"; cx.lineWidth = 1;
+    for (let x = 0; x < W; x += 48) { cx.beginPath(); cx.moveTo(x, 0); cx.lineTo(x, H); cx.stroke(); }
+    for (let y = 0; y < H; y += 48) { cx.beginPath(); cx.moveTo(0, y); cx.lineTo(W, y); cx.stroke(); }
+    for (const [sx, sy, sr] of stars) {
+      cx.fillStyle = `rgba(160,220,255,${0.15 + 0.25 * Math.sin(t / 900 + sx * 20) ** 2})`;
+      cx.fillRect(sx * W, sy * H, sr, sr);
+    }
+    if (S.mode !== "mission") return;
+
+    const ox = (band[0] + band[1]) / 2, oy = H / 2 + 40;
+    const busy = S.state === "working";
+    const col = S.state === "done" ? "212,245,74" : S.state === "failed" ? "255,90,110" : "94,231,255";
+
+    // core glow
+    const g = cx.createRadialGradient(ox, oy, 0, ox, oy, 120);
+    g.addColorStop(0, `rgba(${col},0.55)`); g.addColorStop(.35, `rgba(${col},0.12)`); g.addColorStop(1, "rgba(0,0,0,0)");
+    cx.fillStyle = g; cx.beginPath(); cx.arc(ox, oy, 120, 0, Math.PI * 2); cx.fill();
+    cx.fillStyle = `rgba(${col},0.9)`; cx.beginPath(); cx.arc(ox, oy, 9 + 2 * Math.sin(t / 300), 0, Math.PI * 2); cx.fill();
+
+    // rotating rings (arc segments)
+    const rings = [[46, 0.0009, 6, 0.6], [62, -0.0006, 3, 0.35], [92, 0.00035, 12, 0.18]];
+    for (const [r, sp, n, al] of rings) {
+      const rot = t * sp * (busy ? 1 : 0.3);
+      cx.strokeStyle = `rgba(${col},${al})`; cx.lineWidth = 1.4;
+      for (let i = 0; i < n; i++) {
+        const a0 = rot + i * (Math.PI * 2 / n), a1 = a0 + Math.PI * 2 / n * 0.62;
+        cx.beginPath(); cx.arc(ox, oy, r, a0, a1); cx.stroke();
+      }
+    }
+    // phase ring: five arcs, done ones lit, current one sweeping
+    const pr = 112;
+    for (let i = 0; i < 5; i++) {
+      const a0 = -Math.PI / 2 + i * (Math.PI * 2 / 5) + 0.05, a1 = a0 + Math.PI * 2 / 5 - 0.1;
+      const lit = i < S.phase || (S.state === "done");
+      const cur = i === S.phase && busy;
+      cx.lineWidth = cur ? 4 : 3;
+      cx.strokeStyle = lit ? "rgba(212,245,74,0.85)" : cur ? `rgba(94,231,255,${0.5 + 0.4 * Math.sin(t / 220)})` : "rgba(111,134,163,0.22)";
+      cx.beginPath(); cx.arc(ox, oy, pr, a0, a1); cx.stroke();
+      const am = (a0 + a1) / 2, lx = ox + Math.cos(am) * (pr + 22), ly = oy + Math.sin(am) * (pr + 22);
+      cx.font = "500 9px " + getComputedStyle(document.body).getPropertyValue("--mono");
+      cx.fillStyle = lit ? "rgba(212,245,74,0.9)" : cur ? "rgba(94,231,255,0.95)" : "rgba(111,134,163,0.55)";
+      cx.textAlign = "center"; cx.textBaseline = "middle";
+      cx.fillText(PHASES[i], lx, ly);
+    }
+
+    // step nodes + links
+    const steps = S.steps.slice(-14), base = S.steps.length - steps.length;
+    let px = ox, py = oy;
+    steps.forEach((st, k) => {
+      const i = base + k, [x, y] = nodePos(k, ox, oy);
+      const age = (t - st.t) / 1000, cur = k === steps.length - 1 && busy;
+      const a = Math.max(0.18, 1 - (steps.length - 1 - k) * 0.07);
+      cx.strokeStyle = `rgba(94,231,255,${0.16 * a})`; cx.lineWidth = 1;
+      cx.beginPath(); cx.moveTo(px, py); cx.lineTo(x, y); cx.stroke();
+      // a packet running along the newest link
+      if (cur) {
+        const f = (t / 700) % 1;
+        cx.fillStyle = "rgba(94,231,255,0.9)";
+        cx.beginPath(); cx.arc(px + (x - px) * f, py + (y - py) * f, 2.2, 0, Math.PI * 2); cx.fill();
+      }
+      const rr = cur ? 7 + 2 * Math.sin(t / 160) : 4.5;
+      const c2 = st.phase === 2 ? "212,245,74" : st.phase === 3 ? "255,181,71" : "94,231,255";
+      if (cur || age < 1.2) {
+        const gg = cx.createRadialGradient(x, y, 0, x, y, 26);
+        gg.addColorStop(0, `rgba(${c2},0.45)`); gg.addColorStop(1, "rgba(0,0,0,0)");
+        cx.fillStyle = gg; cx.beginPath(); cx.arc(x, y, 26, 0, Math.PI * 2); cx.fill();
+      }
+      cx.fillStyle = `rgba(${c2},${a})`; cx.beginPath(); cx.arc(x, y, rr, 0, Math.PI * 2); cx.fill();
+      cx.strokeStyle = `rgba(${c2},${a * 0.5})`; cx.beginPath(); cx.arc(x, y, rr + 5, 0, Math.PI * 2); cx.stroke();
+      cx.font = (cur ? "500 12px " : "400 11px ") + "Inter, DejaVu Sans, sans-serif";
+      cx.fillStyle = cur ? "rgba(230,241,255,0.95)" : `rgba(150,170,195,${a * 0.85})`;
+      const left = x < ox - 4, mid = Math.abs(x - ox) <= 4;
+      cx.textAlign = mid ? "center" : left ? "right" : "left";
+      cx.textBaseline = mid ? (y < oy ? "bottom" : "top") : "middle";
+      // never run under the side panels (they end ~360 px from each edge)
+      const room = mid ? 420 : left ? x - 14 - band[0] : band[1] - (x + 14);
+      let lab = st.label;
+      while (lab.length > 4 && cx.measureText(lab).width > room) lab = lab.slice(0, -2);
+      if (lab !== st.label) lab = lab.replace(/.$/, "…");
+      cx.fillText(lab, x + (mid ? 0 : left ? -14 : 14), y + (mid ? (y < oy ? -12 : 12) : 0));
+      px = x; py = y;
+    });
+
+    // helpers: satellites on an outer orbit
+    const hs = S.helpers.filter(h => h.state === "running").slice(0, 3);
+    hs.forEach((h, k) => {
+      const a = t / 5200 + k * (Math.PI * 2 / Math.max(1, hs.length));
+      const [rx, ry] = orbit();
+      const x = ox + Math.cos(a) * rx * 0.62, y = oy + Math.sin(a) * ry * 0.72;
+      cx.setLineDash([3, 6]); cx.strokeStyle = "rgba(255,181,71,0.25)";
+      cx.beginPath(); cx.moveTo(ox, oy); cx.lineTo(x, y); cx.stroke(); cx.setLineDash([]);
+      cx.strokeStyle = "rgba(255,181,71,0.75)"; cx.lineWidth = 1.4;
+      for (let s = 0; s < 3; s++) {
+        const a0 = t / 400 + s * 2.1; cx.beginPath(); cx.arc(x, y, 13, a0, a0 + 1.2); cx.stroke();
+      }
+      cx.fillStyle = "rgba(255,181,71,0.95)"; cx.beginPath(); cx.arc(x, y, 4, 0, Math.PI * 2); cx.fill();
+      cx.font = "500 11px Inter, DejaVu Sans, sans-serif"; cx.fillStyle = "rgba(255,214,150,0.95)";
+      cx.textAlign = "center"; cx.textBaseline = "top";
+      cx.fillText("helper #" + h.id, x, y + 18);
+    });
+    // orbit hint
+    cx.strokeStyle = "rgba(94,231,255,0.05)"; cx.lineWidth = 1;
+    const [orx, ory] = orbit();
+    cx.beginPath(); cx.ellipse(ox, oy, orx, ory, 0, 0, Math.PI * 2); cx.stroke();
+    cx.strokeStyle = "rgba(255,181,71,0.06)";
+    cx.beginPath(); cx.ellipse(ox, oy, orx * 0.62, ory * 0.72, 0, 0, Math.PI * 2); cx.stroke();
+  }
+
+  // 60 fps while a job runs, ~20 fps at rest, nothing while hidden (the
+  // app calls holo.pause when its page isn't on screen: no idle CPU).
+  let paused = false, last = 0;
+  function loop(t) {
+    if (paused) return;
+    const busy = S.state === "working" || S.helpers.some(h => h.state === "running") || S.mode === "show";
+    if (busy || t - last > 48) { draw(t); tick(); last = t; }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  function pause(on) {
+    on = !!on;
+    if (on === paused) return;
+    paused = on;
+    if (!on) requestAnimationFrame(loop);
+  }
+
+  function fmt(s) { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+  function tick() {
+    const now = Date.now() / 1000;
+    const el = S.t0 ? ((S.tEnd || now) - S.t0) : 0;
+    $("tTime").textContent = fmt(el); $("clock").textContent = new Date().toTimeString().slice(0, 5);
+  }
+
+  function renderSteps() {
+    const box = $("steps"); box.textContent = "";
+    S.steps.slice(-11).forEach((st, k, arr) => {
+      const d = document.createElement("div");
+      d.className = "step" + (k === arr.length - 1 && S.state === "working" ? " cur" : "");
+      const n = document.createElement("span"); n.className = "n"; n.textContent = String(st.i + 1).padStart(2, "0");
+      const tx = document.createElement("span"); tx.textContent = st.label;
+      d.append(n, tx); box.append(d);
+    });
+    $("tSteps").textContent = S.steps.length;
+  }
+  function renderHelpers() {
+    const box = $("helpers"); box.textContent = "";
+    const show = S.helpers.filter(h => h.state === "running").concat(S.helpers.filter(h => h.state !== "running").slice(-2));
+    if (!show.length) { const d = document.createElement("div"); d.className = "hrow"; d.innerHTML = '<span class="s">none running</span>'; box.append(d); return; }
+    for (const h of show) {
+      const d = document.createElement("div"); d.className = "hrow " + h.state;
+      const a = document.createElement("div"); a.className = "h";
+      const dot = document.createElement("span"); dot.className = "dot"; a.append(dot, document.createTextNode("#" + h.id + "  " + h.task));
+      const b = document.createElement("div"); b.className = "s";
+      b.textContent = h.state === "running" ? (h.step || "starting") : (h.report || h.state);
+      d.append(a, b); box.append(d);
+    }
+  }
+  function renderHead() {
+    $("task").textContent = S.task || "Standing by";
+    $("said").textContent = S.said ? "“" + S.said + "”" : "";
+    const st = $("status");
+    st.className = S.state === "done" ? "done" : S.state === "failed" ? "failed" : "";
+    st.textContent = {working: "working · " + PHASES[S.phase].toLowerCase(), done: "mission complete",
+                      failed: "mission failed", idle: "standing by · give Aeon a job", stopped: "stopped"}[S.state] || S.state;
+    $("tBrain").textContent = S.brain || "—"; $("tThink").textContent = S.effort || "—";
+    const w = S.web;
+    $("tWeb").textContent = !w ? "—" : w.connected ? (w.browser || "on") : "off";
+    $("tWeb").className = !w ? "" : w.connected ? "ok" : "warn";
+    $("tRout").textContent = w ? (w.routines + (w.learned ? " (" + w.learned + " learned)" : "")) : "—";
+  }
+
+  // ---- show mode ----
+  function setMode(m) {
+    S.mode = m;
+    $("mission").style.display = m === "mission" ? "" : "none";
+    $("show").style.display = m === "show" ? "block" : "none";
+    document.querySelectorAll(".tab").forEach(x => x.classList.toggle("on", x.dataset.m === m));
+  }
+  document.querySelectorAll(".tab").forEach(x => x.onclick = () => setMode(x.dataset.m));
+  function show(d) {
+    const url = d.url || "", kind = d.kind || (/\.(png|jpe?g|gif|webp|svg)$/i.test(url) ? "image" : "page");
+    $("showEmpty").style.display = "none";
+    const fr = $("frame"), im = $("img");
+    document.querySelector("#show .stage").style.background = kind === "image" ? "#0b1220" : "#fff";
+    if (kind === "image") { fr.style.display = "none"; im.style.display = "block"; im.src = url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(); }
+    else { im.style.display = "none"; fr.style.display = "block"; fr.src = url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(); }
+    $("showTitle").textContent = d.title || "";
+    $("showPath").textContent = d.name || "";
+    $("showWhen").textContent = "updated " + new Date().toTimeString().slice(0, 8);
+    const sc = $("scan"); sc.classList.remove("go"); void sc.offsetWidth; sc.classList.add("go");
+    setMode("show");
+  }
+
+  // ---- the one door in: events from ui_qt.HoloPanel ----
+  function event(kind, data) {
+    const now = Date.now() / 1000;
+    if (kind === "work_start") {
+      const [model, ...rest] = String(data).split("|");
+      Object.assign(S, {task: rest.join("|"), state: "working", t0: now, tEnd: 0, steps: [], phase: 0, think: ""});
+      if (model) S.brain = model;
+      renderSteps(); renderHead(); $("thought").textContent = ""; setMode("mission");
+    } else if (kind === "said") { S.said = String(data); renderHead();
+    } else if (kind === "work_step" || kind === "work_tool") {
+      const label = short(data); if (!label) return;
+      const last = S.steps[S.steps.length - 1];
+      if (last && last.label === label) return;
+      const ph = phaseOf(label); S.phase = Math.max(S.phase, ph);
+      S.steps.push({label, t: performance.now(), phase: ph, i: S.steps.length});
+      renderSteps(); renderHead();
+    } else if (kind === "work_think") {
+      S.think = (S.think + data).slice(-400);
+      const words = S.think.replace(/\s+/g, " ").trim().split(" ");
+      $("thought").textContent = words.slice(-18).join(" ");
+    } else if (kind === "work_done" || kind === "work_fail") {
+      S.state = kind === "work_done" ? "done" : "failed"; S.tEnd = now;
+      if (kind === "work_done") S.phase = 4;
+      $("thought").textContent = kind === "work_done" ? "" : String(data || "").slice(0, 160);
+      renderHead(); renderSteps();
+    } else if (kind === "brain") {
+      const p = String(data).split("|"); S.brain = p[0] || S.brain; S.effort = p[2] || S.effort; renderHead();
+    } else if (kind === "helpers") {
+      try { S.helpers = JSON.parse(data) || []; } catch (e) { S.helpers = []; }
+      renderHelpers();
+    } else if (kind === "webhands") {
+      try { S.web = JSON.parse(data); } catch (e) {}
+      renderHead();
+    } else if (kind === "show") {
+      try { show(JSON.parse(data)); } catch (e) {}
+    } else if (kind === "mode") { setMode(String(data));
+    }
+  }
+  window.holo = {event, setMode, pause};
+  renderHead(); renderHelpers(); measure();
+
+  // ---- demo (design review, tests) ----
+  const demo = new URLSearchParams(location.search).get("demo");
+  if (demo === "mission") {
+    event("brain", "Opus 5.5|deep|high");
+    event("webhands", JSON.stringify({connected: true, browser: "Brave", routines: 4, learned: 3}));
+    event("work_start", "Opus 5.5|Build a landing page for Fasmetri and check it on mobile");
+    event("said", "ააწყე ფასმეტრის ლენდინგი და მობილურზეც შეამოწმე");
+    const st = ["Read fasmetri/README.md", "Grep \"price\" src/", "WebSearch price comparison landing page patterns",
+      "Write landing/index.html", "Edit landing/styles.css", "Bash npm run build",
+      "browser open http://localhost:3000", "browser click_text \"Compare\"", "screenshot mobile 390x844"];
+    st.forEach((s, i) => S.steps.push({label: short(s), t: performance.now() - (st.length - i) * 900, phase: phaseOf(s), i}));
+    S.phase = 3; S.t0 = Date.now() / 1000 - 134; renderSteps(); renderHead();
+    event("helpers", JSON.stringify([
+      {id: 1, task: "Log out of TikTok in Brave", state: "running", step: "browser click_text Log out", secs: 3},
+      {id: 2, task: "Find the cheapest flight Tbilisi → Berlin", state: "running", step: "WebSearch TBS BER 20 Dec", secs: 41},
+      {id: 3, task: "Play my liked songs", state: "done", report: "Spotify is playing.", secs: 6}]));
+    event("work_think", "The hero needs the search box above the fold on mobile; the comparison table collapses to cards under 600px, so I'll check that the Compare button still");
+  }
+})();
+</script>
+</body>
+</html>
