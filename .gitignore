@@ -43,6 +43,7 @@ ui-config.json
 # Raw mic captures from STT debugging — voice recordings never leave the machine
 python/stt-debug/
 python/screen-actions.jsonl
+python/screen-actions.jsonl.old
 # GOAT_METRICS=on debug log (timings, token counts — stays on this machine)
 python/metrics.jsonl
 python/metrics-*.jsonl

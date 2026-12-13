@@ -69,16 +69,28 @@ def set_confirm_hook(fn) -> None:
 
 
 _last_reply = 0.0     # monotonic time the last screen tool call returned
+LOG_MAX_BYTES = 5 * 1024 * 1024
 
 
-def _record(entry: dict) -> None:
-    entry["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    RECENT.append(entry)
+def _log_line(entry: dict) -> None:
+    """Append to screen-actions.jsonl; past LOG_MAX_BYTES it rolls to .old
+    (it grew forever before 2026-12-13, and every call now adds a timing line)."""
+    try:
+        if os.path.getsize(LOG_PATH) > LOG_MAX_BYTES:
+            os.replace(LOG_PATH, LOG_PATH + ".old")
+    except OSError:
+        pass
     try:
         with open(LOG_PATH, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
     except OSError:
         pass  # a log that cannot be written must never break the hand
+
+
+def _record(entry: dict) -> None:
+    entry["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    RECENT.append(entry)
+    _log_line(entry)
     if _emit:
         try:
             mark = {"ok": "", "gated": "needs ok: ", "error": "failed: "}.get(
@@ -669,12 +681,8 @@ async def computer(args: dict) -> dict:
                  "ms": int((_last_reply - t0) * 1000)}
         if gap is not None and gap < 15 * 60 * 1000:
             entry["gap_ms"] = gap
-        try:
-            entry["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-            with open(LOG_PATH, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(entry) + "\n")
-        except OSError:
-            pass
+        entry["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+        _log_line(entry)
 
 
 async def run_routine(name: str) -> tuple[dict, bool, int]:
