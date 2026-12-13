@@ -3428,10 +3428,26 @@ class GoatApp:
         if name not in voice_hands.NAMES:
             return None
         t0 = time.monotonic()
-        r = await asyncio.to_thread(voice_hands.execute, name, args)
+        if name == "screen_do":
+            r = await self._voice_screen(args)
+        else:
+            r = await asyncio.to_thread(voice_hands.execute, name, args)
         print(f"[voice-hands] {name} {str(args)[:80]} -> {r[:120]!r} "
               f"({time.monotonic() - t0:.1f}s)", flush=True)
         return r
+
+    async def _voice_screen(self, args: dict) -> str:
+        """screen_do: the voice clicks a short path itself on GOAT's loop
+        (his order 2026-12-13: simple things must be really fast)."""
+        steps = voice_hands.screen_steps(args or {})
+        if isinstance(steps, str):
+            return steps
+        try:
+            import screen_tools
+            res = await screen_tools._do({"steps": steps})
+            return screen_tools._said(res)[:3000] or "done"
+        except Exception as e:  # noqa: BLE001 — a hand never kills the voice
+            return f"ERROR: {type(e).__name__}: {e}"
 
     def _voice_label(self) -> str:
         """Who is talking: Gemini Live, or the REST voice standing in."""
@@ -3822,7 +3838,7 @@ class GoatApp:
                 batch, hands[:] = list(hands), []
                 got = []
                 for n, a in batch:
-                    r = await asyncio.to_thread(voice_hands.execute, n, a)
+                    r = (await self._voice_screen(a) if n == "screen_do" else await asyncio.to_thread(voice_hands.execute, n, a))
                     print(f"[voice-hands] {n} {str(a)[:80]} -> {r[:120]!r}", flush=True)
                     got.append(f"{n}({json.dumps(a, ensure_ascii=False)[:200]}) "
                                f"returned:\n{r[:4000]}")

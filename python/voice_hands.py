@@ -836,11 +836,37 @@ def execute(name: str, args: dict) -> str:
     return f"ERROR: unknown tool {name}"
 
 
+# Known short screen paths for screen_do (run on GOAT's loop by goat_app._voice_tool).
+RECIPES = {
+    "tiktok_logout": [
+        {"action": "focus", "target": "TikTok"},
+        {"action": "key", "text": "ctrl+minus ctrl+minus ctrl+minus"},
+        {"action": "click_text", "text": "More"},
+        {"action": "click_text", "text": "Log out", "label": "Log out"},
+        {"action": "click_text", "text": "Log out", "label": "Log out", "optional": True},
+        {"action": "key", "text": "ctrl+0", "optional": True},
+        {"action": "windows"},
+    ],
+}
+
+
+def screen_steps(args: dict) -> list | str:
+    """The step list for screen_do, or an ERROR line."""
+    r = str(args.get("recipe") or "").strip()
+    if r:
+        return RECIPES.get(r) or f"ERROR: no recipe {r!r}; known: {', '.join(RECIPES)}"
+    steps = args.get("steps")
+    if isinstance(steps, list) and steps:
+        return steps
+    return "ERROR: screen_do needs recipe or steps"
+
+
 import desk_hands  # noqa: E402 — files he asks for, the chat log, work hours
 import trade_hands  # noqa: E402 — his open demo trades, live (read-only)
 
 NAMES = ({"find_files", "read_file", "list_folder", "open_path", "phone",
-          "terminal_claude", "web_search", "where_am_i", "browser_history"}
+          "terminal_claude", "web_search", "where_am_i", "browser_history",
+          "screen_do"}
          | desk_hands.NAMES | trade_hands.NAMES)
 
 DECLS = [
@@ -919,4 +945,22 @@ DECLS = [
          "query": {"type": "string"},
          "days": {"type": "integer", "description": "how far back, default 30"}},
          "required": ["query"]}},
+    {"name": "screen_do",
+     "description": "Click through a SHORT laptop screen task yourself, at once, instead of "
+                    "handing it to Claude (his order 2026-12-13: simple things must be really "
+                    "fast). Either recipe (a known one) or steps: up to 15 screen actions run "
+                    "in a row, e.g. [{action:'focus',target:'Brave'},{action:'click_text',"
+                    "text:'More'},{action:'click_text',text:'Log out'},{action:'windows'}]. "
+                    "Actions: focus(target), click_text(text), find(text), read, key(text "
+                    "like 'ctrl+l' or 'enter'), type(text), scroll(x,y,clicks), "
+                    "wait_for(text), wait(seconds), windows. Use it when the task is a "
+                    "few clicks on things he can name; if it fails, hand to Claude.",
+     "parameters": {"type": "object", "properties": {
+         "recipe": {"type": "string", "enum": sorted(RECIPES)},
+         "steps": {"type": "array", "items": {"type": "object", "properties": {
+             "action": {"type": "string"}, "text": {"type": "string"},
+             "target": {"type": "string"}, "seconds": {"type": "number"},
+             "x": {"type": "integer"}, "y": {"type": "integer"},
+             "clicks": {"type": "integer"}, "optional": {"type": "boolean"}},
+             "required": ["action"]}}}}},
 ] + desk_hands.DECLS + trade_hands.DECLS

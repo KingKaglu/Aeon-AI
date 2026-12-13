@@ -3,6 +3,10 @@
 Current design: ONE Claude brain that speaks and sees (see first section). Older history, including the removed talk lane / front desk / Gemini, lives in STATE-archive.md — grep it, never load it whole. Keep this file under ~450 lines: when it grows, move the oldest sections to the archive.
 
 
+## Home task card + no chat jump (2026-12-13, uncommitted)
+`ui_qt.TaskCard` (`self.home_task`, under the ambient line on Home): goal + his quote, phase strip Understand/Look/Do/Check/Report (`_task_phase` classifies steps), last 5 steps, live thought, clock; on done folds to one line + report's first sentence. Fed beside `work_panel` from work_start/step/think/text/done/fail. Removed both auto `show_page("chat")` on his speech (`_hearing` and kind=="you"): every page stays put. Mockup: workspace/aeon-home-task/. test_home_desk's 2 FAILs (Ask me rows, v12 wordmark) pre-exist at HEAD.
+ACE-Step 1.5 (song engine) paused by him: repo at /data/tools/ace-step, venv not built, uv cache /data/tools/.uvcache (4.9G), disk tight.
+
 ## Minimize made Aeon vanish (2026-11-27)
 - Root cause (xcb/GNOME): collapse() withdrew the main window (no dock/alt-tab/overview) and the island/avatar are Qt.Tool = pinned to ONE workspace + skip taskbar; a workspace switch left nothing. Fix: ui_qt.x11_sticky (xdotool _NET_WM_DESKTOP=-1) on island + floating avatar; on Linux collapse keeps the window minimized instead of hide(); changeEvent un-minimize (dock/alt-tab) folds the island (_unfolded); expand keeps maximized state. Windows path unchanged.
 
@@ -830,3 +834,10 @@ VERIFIED: test_message_pop.py 19/19, test_bubble.py 40/40, preflight PASS.
 - Left: Windows installer (Inno Setup), push branch to origin so auto-update finds it (remote has only master), voice-side Ollama wiring is worker-only.
 - 2026-12-03 Windows installer: `packaging/aeon.iss` (Inno Setup, per-user, {localappdata}\Aeon) + `install-windows.ps1` (uv Python 3.13 venv, packages, whisper.cpp newest release WITH whisper-bin-x64.zip, piper, models, git via winget, Claude CLI) + `build-windows.ps1`. Built+tested on GitHub Actions `windows-installer.yml` (push to linux-port): silent install OK, files present, app imports OK, offline suites 39/45 (fails = no audio device/keys on runner). Artifact Aeon-Windows-Setup.exe (4.6 MB). start-goat-app.vbs uses ..\.venv + app_update when installed. gh logged in as KingKaglu (keyring); branch linux-port pushed.
 - TRAP: powershell.exe launched from pwsh 7 inherits pwsh's PSModulePath and can't load its own modules -> run the installer step with `shell: powershell`.
+
+## 2026-12-05 Telegram bridge
+- python/telegram_bridge.py (started from run() via _start_telegram) + cloud/telegram-worker (CF Worker + Durable Object Hub). Modes: worker (secrets telegram_worker_url/key) or poll (telegram_bot_token only). Owner pairing via t.me/<bot>?start=<code> (`telegram_bridge.py pair <bot>`). Replies mirrored by wrapping app._log_exchange. Local wrangler-dev e2e passed. Pending: BotFather token, wrangler login + deploy, setWebhook with secret_token.
+- 2026-12-05 03:1x DEPLOYED: bot @Aeon1bot, worker https://aeon-telegram.kaglu-aeon.workers.dev (CF account subdomain kaglu-aeon, registered via API because "telegram-worker" was taken). Secrets BOT_TOKEN/BRIDGE_KEY/WEBHOOK_SECRET set; .goat-secrets.json has telegram_worker_url/key + telegram_webhook_secret. setWebhook /tg with secret_token, allowed_updates=message. Checked: /tg and /ws 401 without auth, authed WS connects. New workers.dev subdomain = TLS handshake fails for ~2 min (cert issuing). Pending: Aeon restart (bridge picks mode at start), owner pairs via t.me/Aeon1bot?start=<code>, then optionally set OWNER_ID secret.
+- 2026-12-05 03:2x Telegram turns silent on laptop: _route sets tts.text_only = origin=='telegram' (event turns keep it, any laptop/phone input clears it); TtsPipeline player zeroes samples like local_mute (reveal clock kept).
+
+- 2026-12-13 voice hand `screen_do` (voice_hands RECIPES/screen_steps, goat_app._voice_screen runs screen_tools._do on GOAT loop; talk_brain prompt line). Voice clicks short site paths itself (recipe tiktok_logout). test_voice_hands_safety: 8 fails pre-existing (same with changes stashed; likely GOAT_GUARDS env).
