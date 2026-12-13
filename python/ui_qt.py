@@ -56,6 +56,7 @@ run_coroutine_threadsafe inside submit_text.
 import asyncio
 import ctypes
 import ctypes.wintypes
+import html
 import json
 import math
 import os
@@ -712,6 +713,28 @@ QFrame#mindCard {{ background: {rgba(t['paper'], 10)}; border: 1px solid {rgba(t
   border-radius: {s(16)}px; }}
 QLabel#mindHead {{ font-family: {MONO_FONT}; font-size: {s(10)}px; letter-spacing: {track}px; }}
 QLabel#mindText {{ color: {t['paper']}; font-size: {s(14)}px; }}
+QFrame#taskCard {{ background: {card}; border: 1px solid {line};
+  border-radius: {s(18)}px; }}
+QLabel#taskPill {{ font-family: {MONO_FONT}; font-size: {s(11)}px; font-weight: 600;
+  letter-spacing: 2px; border-radius: {s(11)}px; padding: {s(3)}px {s(11)}px;
+  color: {work}; background: {rgba(work, 30)}; border: 1px solid {rgba(work, 90)}; }}
+QLabel#taskPill[st="done"] {{ color: {t.get('ok', acc)}; background: {rgba(t.get('ok', acc), 22)};
+  border: 1px solid {rgba(t.get('ok', acc), 70)}; }}
+QLabel#taskPill[st="failed"], QLabel#taskPill[st="stopped"] {{ color: {danger};
+  background: {rgba(danger, 22)}; border: 1px solid {rgba(danger, 70)}; }}
+QLabel#taskMeta {{ color: {t['faint']}; font-size: {s(12)}px; }}
+QLabel#taskClock {{ color: {t['paper']}; font-family: {MONO_FONT}; font-size: {s(14)}px; }}
+QLabel#taskGoal {{ color: {t['paper']}; font-size: {s(18)}px; padding-top: {s(6)}px; }}
+QLabel#taskQuote {{ color: {t['dim']}; font-size: {s(13)}px; font-style: italic; }}
+QLabel#taskPhase {{ color: {t['faint']}; font-size: {s(10)}px; letter-spacing: 1px;
+  padding: {s(7)}px 0; border-radius: {s(8)}px; background: {rgba(t['paper'], 8)};
+  border: 1px solid {line}; }}
+QLabel#taskPhase[st="done"] {{ color: {t.get('ok', acc)}; border: 1px solid {rgba(t.get('ok', acc), 55)}; }}
+QLabel#taskPhase[st="now"] {{ color: {t.get('bg_bot', '#05080c')}; background: {acc}; font-weight: 700;
+  border: 1px solid {acc}; }}
+QLabel#taskStep {{ font-size: {s(14)}px; padding: {s(3)}px 0; }}
+QLabel#taskThought {{ color: {t.get('mind', t['dim'])}; font-size: {s(12)}px; font-style: italic;
+  padding-left: {s(26)}px; }}
 QPushButton#linkDim {{ background: transparent; border: none; color: {t['dim']};
   font-size: {s(13)}px; padding: {s(4)}px {s(6)}px; }}
 QPushButton#linkDim:hover {{ color: {t['paper']}; }}
@@ -3175,6 +3198,252 @@ class ClickLabel(QLabel):
         if ev.button() == Qt.LeftButton:
             self.clicked.emit()
         super().mousePressEvent(ev)
+
+
+TASK_PHASES = ("Understand", "Look", "Do", "Check", "Report")
+_LOOK_TOOLS = {"Read", "Grep", "Glob", "WebSearch", "WebFetch", "ToolSearch", "Skill"}
+_DO_TOOLS = {"Edit", "MultiEdit", "Write", "NotebookEdit", "computer", "browser", "game"}
+_LOOK_WORDS = ("find", "list", "show", "read", "search", "look", "locate", "get",
+               "inspect", "count", "print", "view", "query", "fetch", "open the")
+_CHECK_WORDS = ("check", "verify", "test", "run tests", "self_check", "preflight",
+                "confirm", "validate", "compile", "lint")
+
+
+def _task_phase(desc: str) -> int:
+    """Which phase a raw step belongs to (index into TASK_PHASES):
+    reading is Look, changing is Do, testing is Check."""
+    desc = " ".join((desc or "").split())
+    head, sep, tail = desc.partition(" — ")
+    tool = head.strip()
+    if tool.startswith("mcp__"):
+        tool = tool.rsplit("__", 1)[-1]
+    low = tail.lower().strip() if sep else desc.lower()
+    if any(w in low for w in _CHECK_WORDS):
+        return 3
+    if tool in _LOOK_TOOLS:
+        return 1
+    if tool in _DO_TOOLS:
+        return 2
+    return 1 if low.startswith(_LOOK_WORDS) else 2
+
+
+class TaskCard(QFrame):
+    """Home's live view of a job (his ask 2026-12-13: "when I give you the
+    task, how you do the task, what you do, what are the steps"): his goal,
+    the phase strip Understand → Look → Do → Check → Report, the last few
+    steps with the live one's thought, a clock. Fed by the same work_* events
+    as the work column; on done it folds to one line with the report."""
+
+    SHOW = 5
+
+    def __init__(self, win):
+        super().__init__()
+        self.win = win
+        self.setObjectName("taskCard")
+        self._t: dict = dict(THEMES["midnight"])
+        self._t0 = 0.0
+        self._steps: list = []          # (title, detail, phase)
+        self._phase = 0
+        self._think = ""
+        self._say = ""
+        self._state = "idle"
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(26, 18, 26, 16)
+        lay.setSpacing(6)
+        top = QHBoxLayout()
+        top.setSpacing(12)
+        self.pill = mklabel("", "taskPill")
+        top.addWidget(self.pill)
+        self.who = mklabel("", "taskMeta")
+        top.addWidget(self.who)
+        top.addStretch(1)
+        self.count = mklabel("", "taskMeta")
+        top.addWidget(self.count)
+        self.clock = mklabel("", "taskClock")
+        top.addWidget(self.clock)
+        lay.addLayout(top)
+        self.goal = mklabel("", "taskGoal", wrap=True)
+        lay.addWidget(self.goal)
+        self.quote = mklabel("", "taskQuote", wrap=True)
+        lay.addWidget(self.quote)
+        self.phase_row = QWidget()
+        pr = QHBoxLayout(self.phase_row)
+        pr.setContentsMargins(0, 10, 0, 8)
+        pr.setSpacing(6)
+        self.chips = []
+        for name in TASK_PHASES:
+            c = mklabel(name.upper(), "taskPhase")
+            c.setAlignment(Qt.AlignCenter)
+            pr.addWidget(c, 1)
+            self.chips.append(c)
+        lay.addWidget(self.phase_row)
+        self.rows = []
+        for _ in range(self.SHOW):
+            r = QLabel("")
+            r.setObjectName("taskStep")
+            r.setTextFormat(Qt.RichText)
+            r.setWordWrap(True)
+            r.hide()
+            lay.addWidget(r)
+            self.rows.append(r)
+        self.thought = mklabel("", "taskThought", wrap=True)
+        self.thought.hide()
+        lay.addWidget(self.thought)
+        foot = QHBoxLayout()
+        self.fold = mklabel("", "taskMeta")
+        foot.addWidget(self.fold)
+        foot.addStretch(1)
+        log = QPushButton("Full log  ctrl+J  →")
+        log.setObjectName("link")
+        log.setCursor(Qt.PointingHandCursor)
+        log.clicked.connect(lambda: win.toggle_column())
+        foot.addWidget(log)
+        self.foot = QWidget()
+        self.foot.setLayout(foot)
+        foot.setContentsMargins(0, 8, 0, 0)
+        lay.addWidget(self.foot)
+        self._tick = QTimer(self)
+        self._tick.setInterval(1000)
+        self._tick.timeout.connect(self._clock)
+        self.setMaximumWidth(780)
+        self.hide()
+
+    # ---- look ----
+    def set_theme(self, t: dict):
+        self._t = dict(t)
+        self._paint()
+
+    def _elapsed(self) -> str:
+        if not self._t0:
+            return ""
+        s = int(time.time() - self._t0)
+        return f"{s // 60}:{s % 60:02d}"
+
+    def _clock(self):
+        self.clock.setText(self._elapsed())
+
+    def _paint(self):
+        t = self._t
+        ok = t.get("ok", t["accent"])
+        live = self._state == "working"
+        for i, c in enumerate(self.chips):
+            st = ("done" if i < self._phase or (i == self._phase and not live
+                                                 and self._state == "done")
+                  else "now" if i == self._phase and live else "")
+            c.setText(("✓ " if st == "done" else "") + TASK_PHASES[i].upper())
+            c.setProperty("st", st)
+            repolish(c)
+        shown = self._steps[-self.SHOW:]
+        for i, r in enumerate(self.rows):
+            if i >= len(shown):
+                r.hide()
+                continue
+            title, detail, _ph = shown[i]
+            now = live and i == len(shown) - 1
+            mark, col = (("◉", t["accent"]) if now else ("✓", ok))
+            ink = t["paper"] if now else t["dim"]
+            det = (f'&nbsp;&nbsp;<span style="font-family:{MONO_FONT};'
+                   f'color:{t["faint"]};font-size:small">{html.escape(detail)}</span>'
+                   if detail else "")
+            r.setText(f"<span style='color:{col}'>{mark}</span>&nbsp;&nbsp;"
+                      f"<span style='color:{ink}'>{html.escape(title)}</span>{det}")
+            r.show()
+        older = len(self._steps) - len(shown)
+        self.fold.setText(f"{older} earlier step{'s' * (older != 1)} folded"
+                          if older > 0 else "")
+        self.thought.setVisible(live and bool(self._think))
+
+    # ---- events (same order the work column gets them) ----
+    def start(self, task: str, his: str = "", voice: bool = True):
+        task = " ".join((task or "").split())
+        self._t0 = time.time()
+        self._steps, self._phase, self._think, self._say = [], 0, "", ""
+        self._state = "working"
+        self.pill.setText("●  NOW WORKING")
+        self.pill.setProperty("st", "working")
+        repolish(self.pill)
+        self.who.setText(f"{'voice' if voice else 'you'} → Claude · "
+                         f"{time.strftime('%H:%M')}")
+        self.goal.setText(_job_title(task))
+        self.goal.setToolTip(task[:600])
+        q = " ".join((his or "").split())
+        if len(q) > 200:
+            q = q[:198].rstrip() + "…"
+        self.quote.setText(f"“{q}”" if q else "")
+        self.quote.setVisible(bool(q))
+        for w in (self.phase_row, self.foot):
+            w.show()
+        self.count.setText("")
+        self.clock.setText("0:00")
+        self._tick.start()
+        self.thought.setText("")
+        self._paint()
+        self.show()
+
+    def step(self, desc: str):
+        if self._state != "working":
+            return
+        title, detail = _step_words(desc)
+        if title == "Told the voice":
+            return
+        self._steps.append((title, detail, _task_phase(desc)))
+        self._phase = max(self._phase, 1, self._steps[-1][2])
+        self._think = ""
+        self.thought.setText("")
+        self.count.setText(f"step {len(self._steps)}")
+        self._paint()
+
+    def think(self, piece: str):
+        if self._state != "working":
+            return
+        self._think = (self._think + piece)[-400:]
+        txt = " ".join(self._think.split())
+        if len(txt) > 180:
+            txt = "…" + txt[-178:].split(" ", 1)[-1]
+        self.thought.setText(f"“{txt}”")
+        self.thought.setVisible(True)
+
+    def text(self, piece: str):
+        if self._state == "working":
+            self._say = (self._say + piece)[-1500:]
+
+    def _end(self, st: str, line: str):
+        self._tick.stop()
+        took = self._elapsed()
+        self._t0 = 0.0
+        self._state = st
+        n = len(self._steps)
+        head = {"done": "✓  DONE", "failed": "⚠  FAILED", "stopped": "■  STOPPED"}[st]
+        self.pill.setText(f"{head} · {took} · {n} STEP{'S' * (n != 1)}"
+                          if took else head)
+        self.pill.setProperty("st", st)
+        repolish(self.pill)
+        self.who.setText("")
+        self.count.setText("")
+        self.clock.setText("")
+        for w in (self.phase_row, self.foot, self.thought):
+            w.hide()
+        for r in self.rows:
+            r.hide()
+        line = " ".join((line or "").split())
+        if len(line) > 240:
+            line = line[:238].rstrip() + "…"
+        self.quote.setText(line)
+        self.quote.setVisible(bool(line))
+
+    def done(self):
+        if self._state != "working":
+            return
+        self._phase = len(TASK_PHASES) - 1
+        rep = " ".join(self._say.split())
+        first = re.split(r"(?<=[.!?])\s+", rep)[0] if rep else ""
+        self._end("done", first)
+
+    def fail(self, reason: str):
+        if self._state != "working":
+            return
+        self._end("stopped" if (reason or "").lower().startswith("stopped")
+                  else "failed", reason)
 
 
 class SlideHost(QWidget):
@@ -5843,6 +6112,15 @@ class GoatWindow(QWidget):
         self.ambient = ElideLabel("", "ambient")
         self.ambient.setAlignment(Qt.AlignHCenter)
         lay.addWidget(self.ambient)
+        # His ask 2026-12-13: the job being done, step by step, on Home.
+        lay.addSpacing(18)
+        self.home_task = TaskCard(self)
+        self._themed.append(self.home_task)
+        trow = QHBoxLayout()
+        trow.addStretch(1)
+        trow.addWidget(self.home_task, 100)
+        trow.addStretch(1)
+        lay.addLayout(trow)
         # v8 (mockup A): my newest quiet-moment thought, one card, dismissable.
         lay.addSpacing(24)
         mc = self.mind_card = QFrame()
@@ -8461,9 +8739,6 @@ class GoatWindow(QWidget):
                 lbl.hide()
                 lbl.deleteLater()
             return
-        if (self._page == "home" and getattr(self, "home_face", None) is None
-                and not self.search.hasFocus() and self.isVisible()):
-            self.show_page("chat")    # he is talking (no face on home): the room turns to him
         if lbl is None:
             lbl = self._hear_label = self._make_line("", "hearing")
             lbl.setTextFormat(Qt.RichText)
@@ -8871,11 +9146,8 @@ class GoatWindow(QWidget):
             if self.epigraph is not None:
                 self.epigraph.deleteLater()
                 self.epigraph = None
-            # He spoke: the home page hands over to the conversation. Any
-            # other page he chose on purpose stays put.
-            if (self._page == "home" and getattr(self, "home_face", None) is None
-                    and not self.search.hasFocus()):
-                self.show_page("chat")
+            # His order 2026-12-13: whatever page he chose stays put when he
+            # speaks; no hand-over to the chat page.
             self._dim_previous()
             self._reply_label = None
             self._pin.follow = True  # he spoke — bring him to the reply
@@ -8926,6 +9198,8 @@ class GoatWindow(QWidget):
             t_you, his = self._last_you
             his = his if time.time() - t_you < 120 else ""
             self.work_panel.start(model.strip(), task, his)
+            if getattr(self, "home_task", None) is not None:
+                self.home_task.start(task, his, bool(self.work_panel._voice_name))
             if isinstance(self.bubble, Island):
                 self.bubble.work_start(_job_title(task))
             self.live.start(model.strip(), task)
@@ -8938,6 +9212,8 @@ class GoatWindow(QWidget):
             QTimer.singleShot(420, self.work_panel.flash)
         elif kind == "work_tool" or kind == "work_step":
             self.work_panel.step(data)
+            if getattr(self, "home_task", None) is not None:
+                self.home_task.step(data)
             if isinstance(self.bubble, Island):
                 self.bubble.work_step(_step_words(data)[0] if data else "")
             self.live.step(data)
@@ -8949,6 +9225,8 @@ class GoatWindow(QWidget):
             self.live.set_shot(data)
         elif kind == "work_text":
             self.work_panel.text(data)
+            if getattr(self, "home_task", None) is not None:
+                self.home_task.text(data)
         elif kind == "latency_parts":
             self._add_ledger(data)
         elif kind == "hearing":
@@ -8968,6 +9246,8 @@ class GoatWindow(QWidget):
                 pass
         elif kind == "work_think":
             self.work_panel.think(data)
+            if getattr(self, "home_task", None) is not None:
+                self.home_task.think(data)
             self.live.thinking(data)
         elif kind == "effort":
             self.cfg["effort"] = data if data in EFFORT_OPTS else "max"
@@ -8982,6 +9262,8 @@ class GoatWindow(QWidget):
             self.work_panel.files(paths)
         elif kind == "work_done":
             self.work_panel.done()
+            if getattr(self, "home_task", None) is not None:
+                self.home_task.done()
             if isinstance(self.bubble, Island):
                 self.bubble.work_end()
             self.live.done()
@@ -8993,6 +9275,8 @@ class GoatWindow(QWidget):
             self._col_linger_kick()
         elif kind == "work_fail":
             self.work_panel.fail(data)
+            if getattr(self, "home_task", None) is not None:
+                self.home_task.fail(data)
             if isinstance(self.bubble, Island):
                 self.bubble.work_end(data or "failed")
             self.live.done(failed=data)

@@ -127,6 +127,7 @@ def main(a):
     res = call(c)
     if op == "shot" and res.get("jpeg"):
         p = ROOT / "workspace" / "phone-uploads" / "phone-shot.jpg"
+        p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(base64.b64decode(res.pop("jpeg")))
         res["saved"] = str(p)
     if op == "screen" and res.get("ok"):
