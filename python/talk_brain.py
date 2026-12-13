@@ -187,7 +187,10 @@ TOOLS = [{"functionDeclarations": [
     {"name": "hand_to_worker",
      "description": "Give Claude (GOAT's working brain, with hands on the "
                     "laptop, phone and web) a job to do. Say a short line to "
-                    "Giorgi in the same reply.",
+                    "Giorgi in the same reply. If Claude is already busy with "
+                    "another job, this starts a HELPER that does the new job at "
+                    "the same time (up to 3) — so a NEW, separate job always "
+                    "goes here, never into message_worker.",
      "parameters": {"type": "object", "properties": {
          "task": {"type": "string",
                   "description": "Complete, self-contained instruction in "
@@ -199,13 +202,13 @@ TOOLS = [{"functionDeclarations": [
          "required": ["task"]}},
     {"name": "message_worker",
      "description": "Pass Claude a note while it is working: an addition, a "
-                    "correction, his answer to Claude's question, or a new "
-                    "job to queue.",
+                    "correction or his answer to Claude's question about the "
+                    "job it is doing. A separate new job: hand_to_worker.",
      "parameters": {"type": "object", "properties": {
          "message": {"type": "string"}}, "required": ["message"]}},
     {"name": "stop_worker",
-     "description": "Stop Claude's running job because Giorgi wants it "
-                    "stopped.",
+     "description": "Stop Claude's running job (and any helpers) because "
+                    "Giorgi wants it stopped.",
      "parameters": {"type": "object", "properties": {
          "reason": {"type": "string"}}}},
     {"name": "do_now",
@@ -848,7 +851,7 @@ class WorkerWatch:
                         "stuck_at": 0.0, "notes": [], "last_note": 0.0,
                         "added": [], "report": "", "t_end": 0.0}
             # news about an older job that never got said is stale now
-            self.pending = [p for p in self.pending if p["kind"] in ("done", "failed")]
+            self.pending = [p for p in self.pending if p["kind"] in ("done", "failed", "helper")]
 
     def running(self) -> bool:
         j = self.job
@@ -917,6 +920,15 @@ class WorkerWatch:
             self.pending.append({"kind": "note", "job": j["id"], "t": now,
                                  "note": message.strip()[:400], "nkind": kind})
             return "the voice will tell him"
+
+    def helper_event(self, h) -> None:
+        """A helper (helpers.py side worker) ended: voice it like a job."""
+        with self._lock:
+            self.pending.append({
+                "kind": "helper", "job": f"h{h.id}", "t": time.monotonic(),
+                "hid": h.id, "task": h.task[:300], "state": h.state,
+                "report": (h.report or "")[-2000:],
+                "took": max(0.0, h.t_end - h.t0)})
 
     def added(self, text: str):
         j = self.job
@@ -1027,6 +1039,16 @@ class WorkerWatch:
 
     def event_prompt(self, ev: dict) -> str:
         """The [event] message Gemini turns into speech."""
+        if ev.get("kind") == "helper":
+            ok = ev.get("state") == "done"
+            rep = str(ev.get("report") or "").replace("\u2019", "'")
+            return (f"[event] A helper (a side worker Claude ran next to its main "
+                    f"job) {'FINISHED' if ok else 'FAILED'} \"{ev.get('task', '')}\" "
+                    f"after {_ago(ev.get('took', 0))}. Its report:\n"
+                    f"{rep or '(no words)'}\n"
+                    "Tell Giorgi the outcome in one or two short spoken sentences, "
+                    "result first (\"Claude's helper logged you out of TikTok.\"). "
+                    + ("" if ok else "If it needs another try, say so in one line."))
         j = self.job
         now = time.monotonic()
         task = (j or {}).get("task", "")[:300]

@@ -71,6 +71,7 @@ DEFAULT = [
     "test_avatar_life",     # the face's behaviour (blinks, gaze, expressions)
     "test_screen_routines", # learned screen routines + his-words sign-out gate
     "test_web_hands",       # browser extension routing (fake bridge)
+    "test_helpers",         # side workers next to the main worker
 ]
 QT = ["test_bubble", "test_island", "test_presence", "test_palette", "test_scroll",
       "test_statusword", "test_message_pop", "test_home_desk"]

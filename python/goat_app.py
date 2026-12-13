@@ -1985,6 +1985,8 @@ class GoatApp:
         device_reflex.QUIT_HOOK = lambda: self.emit("quit", "3500")
         self.fable = talk_brain.FableGate()
         self._watch = talk_brain.WATCH
+        import helpers as _helpers
+        self.helpers = _helpers.HelperPool(self._helper_run, self._helper_done)
         self.talk_busy = False          # a voice turn is composing (UI: thinking)
         self._front_task = None         # that turn's asyncio task
         self._front_gen = 0             # bumps per voice turn: stale ones go mute
@@ -3603,6 +3605,9 @@ class GoatApp:
                 "him in one line that Claude will be back shortly.")
         eff = getattr(self, "_live_effort", None) or self.effort
         blocks.append(self._watch.status_note(self._worker_label(), eff, extra))
+        hnote = self.helpers.status_note() if getattr(self, "helpers", None) else ""
+        if hnote:
+            blocks.append(hnote)
         if kind == "user":
             final = self._watch.take_final()
             if final is not None:
@@ -4097,7 +4102,8 @@ class GoatApp:
                 "failed": "[event: Claude's job failed]",
                 "stuck": "[event: Claude looked stuck]",
                 "checkin": "[event: progress check on Claude's job]",
-                "note": "[event: a note from Claude]"}.get(ev.get("kind"), "[event]")
+                "note": "[event: a note from Claude]",
+                "helper": "[event: a helper finished]"}.get(ev.get("kind"), "[event]")
 
     async def _front_filler(self, my: int):
         """The voice's "Sir, one moment." if Gemini is slow to start (its
@@ -4209,6 +4215,10 @@ class GoatApp:
                 self.tts.say(line)
                 return
             if self.busy and self._job_silent:
+                # A NEW job while Claude works: a helper runs it next to the
+                # running one (2026-12-13) instead of queuing it behind.
+                if self._start_helper(task, his, depth):
+                    return
                 await self._message_worker(task, his=his)
                 return
             for _ in range(50):           # a warm-up/compact/cut finishing
@@ -4216,6 +4226,8 @@ class GoatApp:
                     break
                 await asyncio.sleep(0.1)
             if self.busy:
+                if self._job_silent and self._start_helper(task, his, depth):
+                    return
                 await self._message_worker(task, his=his)
                 return
             await self._work_job(task, his, depth)
@@ -4223,6 +4235,69 @@ class GoatApp:
             print(f"[voice→claude] dispatch failed: {type(e).__name__}: {e}", flush=True)
             self._watch.start(task, his, self._worker_label(), depth)
             self._watch.finish("failed", f"GOAT couldn't start the job: {e}")
+
+    # ---- helpers: side workers next to the main one (helpers.py) ---------
+    def _start_helper(self, task: str, his: str, depth: str) -> bool:
+        pool = getattr(self, "helpers", None)
+        if pool is None or getattr(self, "_work_options", None) is None:
+            return False
+        if self.claude_out or getattr(self, "engine_down", False):
+            return False
+        h = pool.start(task, his, depth)
+        if h is None:
+            return False
+        print(f"[helper #{h.id}] start ({depth}): {task[:90]!r}", flush=True)
+        self.emit("status", f"helper #{h.id} started: {task[:60]}")
+        return True
+
+    async def _helper_run(self, h, on_step) -> str:
+        """One helper job: its own one-shot Claude session (helpers.py)."""
+        import dataclasses
+        import helpers as _helpers
+        from claude_agent_sdk import query as _query
+        base = self._work_options
+        deep = h.depth != "quick"
+        servers = {k: v for k, v in (base.mcp_servers or {}).items() if k != "voice"} \
+            if isinstance(base.mcp_servers, dict) else base.mcp_servers
+        opts = dataclasses.replace(
+            base,
+            model=(base.model if os.environ.get("GOAT_BRAIN") == "ollama"
+                   else self._worker_target() if deep else MODEL_TALK),
+            fallback_model=(None if os.environ.get("GOAT_BRAIN") == "ollama"
+                            else MODEL_PREV),
+            effort="medium" if deep else "low",
+            resume=None,
+            include_partial_messages=False,
+            mcp_servers=servers,
+            system_prompt=(base.system_prompt or "") + _helpers.HELPER_PROMPT,
+        )
+        prompt = h.task
+        if h.his and h.his.strip() != h.task:
+            prompt += f'\n\n(His words: "{h.his.strip()[:400]}")'
+        last_text, result = "", ""
+        async for msg in _query(prompt=prompt, options=opts):
+            if isinstance(msg, AssistantMessage):
+                for b in msg.content:
+                    if isinstance(b, ToolUseBlock):
+                        brief = json.dumps(b.input, ensure_ascii=False)[:80] \
+                            if isinstance(b.input, dict) else ""
+                        on_step(f"{b.name.replace('mcp__screen__', '')} {brief}")
+                        self.emit("step", f"helper #{h.id} — {b.name.replace('mcp__screen__', '')}")
+                    elif isinstance(b, TextBlock) and b.text.strip():
+                        last_text = b.text
+            elif isinstance(msg, ResultMessage):
+                result = getattr(msg, "result", "") or ""
+                if getattr(msg, "is_error", False):
+                    raise RuntimeError(result or "the helper's session ended in an error")
+        return (result or last_text or "done").strip()
+
+    def _helper_done(self, h) -> None:
+        print(f"[helper #{h.id}] {h.state} after {h.t_end - h.t0:.0f}s: "
+              f"{h.report[:120]!r}", flush=True)
+        self.emit("status", f"helper #{h.id} {h.state}")
+        if h.state == "stopped":
+            return
+        self._watch.helper_event(h)
 
     async def _message_worker(self, message: str, his: str = ""):
         """A note from the voice into Claude's running job."""
@@ -4243,6 +4318,9 @@ class GoatApp:
             print(f"[voice→claude] note failed: {e}", flush=True)
 
     async def _stop_worker(self):
+        pool = getattr(self, "helpers", None)
+        if pool is not None and pool.stop():
+            print("[voice→claude] helpers stopped", flush=True)
         if not self.busy:
             return
         print("[voice→claude] stop", flush=True)

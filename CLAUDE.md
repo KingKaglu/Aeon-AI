@@ -73,6 +73,12 @@ working on GOAT's code. Background: `README.md`, `STATE.md` (dev journal), `AUDI
   his exact trigger phrase. Never store `confirm`. `scripts/screen_timing.py` = hands vs model time.
 - His-words gate: `screen_policy.heard()` (his words only) lets sign-out clicks pass for 5 min.
 
+- Web Hands (2026-12-13): `browser-ext/aeon-web` + `web_bridge.py` (127.0.0.1:8799). `browser`
+  click_text/find/hover/fill/text go through it when connected. `config.js` holds the token: never commit.
+- Helpers (2026-12-13): `helpers.py`; a new job while the worker is busy runs as a side session.
+  `screen_tools.SCREEN_LOCK` = one mouse: never call `_computer` for an acting action from inside
+  a locked path except through `_do` (asyncio.Lock is not re-entrant).
+
 ## Awareness (2026-11-16)
 - `awareness.py` = what GOAT notices while he's silent: a stream of changes with fixed scores
   (`workspace/awareness/stream.jsonl`, app names only, never titles), a measured self-state,

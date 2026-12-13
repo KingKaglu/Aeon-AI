@@ -69,6 +69,14 @@ def set_confirm_hook(fn) -> None:
 
 
 _last_reply = 0.0     # monotonic time the last screen tool call returned
+# One mouse, one keyboard: with helpers (helpers.py) two brains can drive the
+# screen at once, so ACTING pixel actions take turns. Looking stays free;
+# browser actions through the extension are per-tab and never wait here.
+SCREEN_LOCK = asyncio.Lock()
+_FREE_ACTIONS = ("live", "look", "find", "read", "changes", "screenshot",
+                 "windows", "foreground", "cursor", "pixel", "monitors", "log",
+                 "routines", "web", "routine_run", "routine_save",
+                 "routine_forget")   # routine_run locks its own pixel path
 LOG_MAX_BYTES = 5 * 1024 * 1024
 
 
@@ -674,7 +682,10 @@ async def computer(args: dict) -> dict:
     gap = int((t0 - _last_reply) * 1000) if _last_reply else None
     action = str((args or {}).get("action", "")).strip().lower()
     try:
-        return await _computer(args)
+        if action in _FREE_ACTIONS:
+            return await _computer(args)
+        async with SCREEN_LOCK:
+            return await _computer(args)
     finally:
         _last_reply = time.monotonic()
         entry = {"tool": "timing", "action": action,
@@ -701,6 +712,11 @@ async def run_routine(name: str) -> tuple[dict, bool, int]:
         ms = int((time.monotonic() - t0) * 1000)
         screen_routines.record(name, ok, ms)
         return res, ok, ms
+    async with SCREEN_LOCK:
+        return await _run_routine_pixels(name, steps, t0)
+
+
+async def _run_routine_pixels(name: str, steps: list, t0: float):
     aside = False
     try:
         try:
