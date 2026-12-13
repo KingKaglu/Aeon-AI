@@ -73,7 +73,7 @@ DEFAULT = [
     "test_web_hands",       # browser extension routing (fake bridge)
     "test_helpers",         # side workers next to the main worker
 ]
-QT = ["test_bubble", "test_island", "test_presence", "test_palette", "test_scroll",
+QT = ["test_helpers_ui", "test_bubble", "test_island", "test_presence", "test_palette", "test_scroll",
       "test_statusword", "test_message_pop", "test_home_desk"]
 SLOW = ["test_dsp"]            # ~230 s of filter maths
 # Moves GOAT's own live window (stand_aside / hide_self), so opt-in.

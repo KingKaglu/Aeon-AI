@@ -49,6 +49,7 @@ LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
 RECENT = deque(maxlen=120)
 
 _emit = None          # set by goat_app: pushes a line onto the work ledger
+on_routines = None    # set by goat_app: a routine was saved/forgotten/run
 _confirm_hook = None  # optional: ask Giorgi live instead of bouncing the call
 
 
@@ -696,6 +697,14 @@ async def computer(args: dict) -> dict:
         _log_line(entry)
 
 
+def _routines_changed() -> None:
+    if on_routines:
+        try:
+            on_routines()
+        except Exception:  # noqa: BLE001
+            pass
+
+
 async def run_routine(name: str) -> tuple[dict, bool, int]:
     """Run a saved routine in one local go: GOAT steps aside, the steps run
     through _do (every step still gated), GOAT comes back even on failure.
@@ -711,6 +720,7 @@ async def run_routine(name: str) -> tuple[dict, bool, int]:
         ok = not res.get("isError")
         ms = int((time.monotonic() - t0) * 1000)
         screen_routines.record(name, ok, ms)
+        _routines_changed()
         return res, ok, ms
     async with SCREEN_LOCK:
         return await _run_routine_pixels(name, steps, t0)
@@ -734,6 +744,7 @@ async def _run_routine_pixels(name: str, steps: list, t0: float):
     ok = not res.get("isError")
     ms = int((time.monotonic() - t0) * 1000)
     screen_routines.record(name, ok, ms)
+    _routines_changed()
     return res, ok, ms
 
 
@@ -769,9 +780,12 @@ async def _computer(args: dict, patience: float = 0.0) -> dict:
                                    str(args.get("label") or ""))
         _record({"tool": "computer", "action": action, "what": out[:80],
                  "status": "error" if out.startswith("ERROR") else "ok"})
+        _routines_changed()
         return _fail(out) if out.startswith("ERROR") else _text(out)
     if action == "routine_forget":
-        return _text(screen_routines.forget(str(args.get("name") or "")))
+        out = screen_routines.forget(str(args.get("name") or ""))
+        _routines_changed()
+        return _text(out)
 
     def _xy():
         x, y = args.get("x"), args.get("y")

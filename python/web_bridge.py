@@ -87,6 +87,7 @@ class Bridge:
         self._pending: dict[int, asyncio.Future] = {}
         self._ids = itertools.count(1)
         self._runner = None
+        self.on_change = None           # fn(connected: bool, info: dict) — the UI
 
     # ---- server ---------------------------------------------------------
     async def start(self) -> bool:
@@ -135,6 +136,7 @@ class Bridge:
                     continue
                 if data.get("hello"):
                     self.hello = data
+                    self._tell(True)
                     continue
                 fut = self._pending.pop(data.get("id"), None)
                 if fut is not None and not fut.done():
@@ -147,7 +149,15 @@ class Bridge:
                         fut.set_exception(WebError("browser extension disconnected"))
                 self._pending.clear()
                 print("[web] extension disconnected", flush=True)
+                self._tell(False)
         return ws
+
+    def _tell(self, up: bool) -> None:
+        if self.on_change:
+            try:
+                self.on_change(up, dict(self.hello or {}))
+            except Exception:  # noqa: BLE001
+                pass
 
     # ---- calls ----------------------------------------------------------
     def connected(self) -> bool:

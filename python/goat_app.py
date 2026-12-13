@@ -1056,6 +1056,16 @@ async def _close_guard_hook(input_data, tool_use_id, context):
             "unchanged once. No action has happened yet.")}}
 
 
+def _browser_name(ua: str) -> str:
+    """'Brave' / 'Edge' / 'Chrome' from the extension's user agent."""
+    u = ua.lower()
+    for key, name in (("edg/", "Edge"), ("opr/", "Opera"), ("vivaldi", "Vivaldi"),
+                      ("brave", "Brave"), ("chrome", "Chrome")):
+        if key in u:
+            return name
+    return "browser" if ua else ""
+
+
 def _screen_confirm_hook(action, reason, args):
     """Only a matching, one-shot user approval can clear a screen gate."""
     if not isinstance(args, dict) or args.get("confirm") is not True:
@@ -1986,7 +1996,8 @@ class GoatApp:
         self.fable = talk_brain.FableGate()
         self._watch = talk_brain.WATCH
         import helpers as _helpers
-        self.helpers = _helpers.HelperPool(self._helper_run, self._helper_done)
+        self.helpers = _helpers.HelperPool(self._helper_run, self._helper_done,
+                                           changed=self._emit_helpers)
         self.talk_busy = False          # a voice turn is composing (UI: thinking)
         self._front_task = None         # that turn's asyncio task
         self._front_gen = 0             # bumps per voice turn: stale ones go mute
@@ -4291,6 +4302,31 @@ class GoatApp:
                     raise RuntimeError(result or "the helper's session ended in an error")
         return (result or last_text or "done").strip()
 
+    def _emit_helpers(self, snap: list) -> None:
+        """Helpers on the screen (work column, Brains card, phone): JSON list."""
+        self.emit("helpers", json.dumps(snap, ensure_ascii=False))
+
+    def emit_webhands(self, up: bool | None = None, info: dict | None = None) -> None:
+        """Aeon Web Hands state for Settings > Brains and the phone."""
+        try:
+            import screen_routines
+            import web_bridge
+            n = len(screen_routines.names())
+            learned = sum(1 for r in screen_routines.all_routines().values()
+                          if not r.get("builtin"))
+            if up is None:
+                up = web_bridge.ready()
+            br = web_bridge.get()
+            info = info if info is not None else (dict(br.hello) if br else {})
+            self.emit("webhands", json.dumps({
+                "connected": bool(up), "running": br is not None,
+                "version": str(info.get("version") or ""),
+                "browser": ("Brave" if info.get("brave")
+                            else _browser_name(str(info.get("ua") or ""))),
+                "routines": n, "learned": learned}))
+        except Exception as e:  # noqa: BLE001
+            print(f"[web] ui state: {e}", flush=True)
+
     def _helper_done(self, h) -> None:
         print(f"[helper #{h.id}] {h.state} after {h.t_end - h.t0:.0f}s: "
               f"{h.report[:120]!r}", flush=True)
@@ -5848,7 +5884,10 @@ class GoatApp:
         Failure leaves GOAT intact; the browser tool falls back to CDP."""
         try:
             import web_bridge
-            await web_bridge.start()
+            br = await web_bridge.start()
+            if br is not None:
+                br.on_change = lambda up, info: self.emit_webhands(up, info)
+            self.emit_webhands()
         except Exception as e:  # noqa: BLE001
             print(f"[web] not started: {e}")
 
@@ -5994,6 +6033,7 @@ class GoatApp:
         # back off disk afterwards, so they have to be visible while they run.
         screen_tools.set_emit(self.emit)
         screen_tools.set_confirm_hook(_screen_confirm_hook)
+        screen_tools.on_routines = self.emit_webhands   # routine count on screen
         self.model = options.model
         self.client = _new_client(options)
         connect_task = asyncio.create_task(self.client.connect())

@@ -3594,6 +3594,21 @@ class WorkColumn(QWidget):
         hl.addWidget(self.hand_quote)
         hand.hide()
         outer.addWidget(hand)
+        # Helpers (2026-12-13): side workers running next to Claude's job,
+        # one line each — what it's on and its step right now.
+        hb = self.helpers_box = QFrame()
+        hb.setObjectName("handoff")
+        hbl = self._helpers_lay = QVBoxLayout(hb)
+        hbl.setContentsMargins(14, 10, 14, 12)
+        hbl.setSpacing(6)
+        self.helpers_head = QLabel("Helpers")
+        self.helpers_head.setObjectName("handHead")
+        hbl.addWidget(self.helpers_head)
+        self._helper_lbls: list = []
+        self._helpers: list = []
+        hb.hide()
+        outer.addSpacing(8)
+        outer.addWidget(hb)
         outer.addSpacing(18)
 
         self.pages = QStackedWidget()
@@ -3700,6 +3715,7 @@ class WorkColumn(QWidget):
         self._outer.setContentsMargins(*m((20, 16, 20, 14) if getattr(self, "_card", False)
                                           else WORK_MARGIN))
         self._hand_lay.setContentsMargins(*m((14, 10, 14, 12)))
+        self._helpers_lay.setContentsMargins(*m((14, 10, 14, 12)))
         self._need_lay.setContentsMargins(*m((16, 12, 16, 14)))
         for r in self._rows():
             r.set_scale(k)
@@ -3889,12 +3905,59 @@ class WorkColumn(QWidget):
             w.deleteLater()
         return lbl
 
+    # ---- helpers (side workers, helpers.py) ----
+    HELPER_MARK = {"running": "\u25cf", "done": "\u2713", "failed": "\u2715",
+                   "stopped": "\u25a0"}
+
+    def set_helpers(self, items: list):
+        """Show the running helpers (and the last two that ended)."""
+        self._helpers = list(items or [])
+        live = [h for h in self._helpers if h.get("state") == "running"]
+        ended = [h for h in self._helpers if h.get("state") != "running"][-2:]
+        for lbl in self._helper_lbls:
+            self._helpers_lay.removeWidget(lbl)
+            lbl.deleteLater()
+        self._helper_lbls = []
+        show = live + ended
+        if getattr(self, "_card", False):
+            show = live          # the small card keeps to what's running now
+        if not show:
+            self.helpers_box.hide()
+            return
+        self.helpers_head.setText(f"Helpers \u00b7 {len(live)} working" if live
+                                  else "Helpers")
+        for h in show:
+            st = h.get("state", "")
+            secs = int(h.get("secs") or 0)
+            took = f"{secs}s" if secs < 60 else f"{secs // 60}m {secs % 60:02d}s"
+            detail = (h.get("step") or "starting") if st == "running" else (
+                h.get("report") or st)
+            mark = self.HELPER_MARK.get(st, "\u00b7")
+            if getattr(self, "_card", False):
+                text = f"{mark}  {h.get('task', '')[:48]}  \u00b7  {took}"
+            else:
+                text = (f"{mark}  {h.get('task', '')[:90]}"
+                        f"\n{detail[:90]}  \u00b7  {took}")
+            lbl = QLabel(text)
+            lbl.setObjectName("handQuote")
+            lbl.setTextFormat(Qt.PlainText)
+            lbl.setWordWrap(True)
+            lbl.setProperty("mood", {"running": "work", "done": "ok"}.get(st, "bad"))
+            self._helpers_lay.addWidget(lbl)
+            self._helper_lbls.append(lbl)
+        self.helpers_box.show()
+
+    def helpers_running(self) -> bool:
+        return any(h.get("state") == "running" for h in getattr(self, "_helpers", []))
+
     def set_card(self, on: bool):
         """v12: the column becomes a small floating card — who, clock, the
         job, a bar, the step in progress, Stop and Details. Details opens
         the step thread inside the card; the window places and sizes it."""
         self._card = on
         self._details = False
+        if getattr(self, "_helpers", None) is not None:
+            self.set_helpers(self._helpers)      # compact lines in the card
         for i in range(self.ctl_row.count()):
             w = self.ctl_row.itemAt(i).widget()
             if w is not None:
@@ -6876,6 +6939,68 @@ class GoatWindow(QWidget):
         self._build_status_cards()
         return host
 
+    def _side_row(self, icon: str, name: str, pill: str):
+        """One Brains-card row: tile, name + pill, a sub line."""
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(12)
+        tile = icon_label(icon, "icoTile")
+        tile.setFixedSize(44, 44)
+        self._extra_tiles = getattr(self, "_extra_tiles", []) + [tile]
+        h.addWidget(tile)
+        v = QVBoxLayout()
+        v.setSpacing(2)
+        nr = QHBoxLayout()
+        nr.setSpacing(8)
+        nm = mklabel(name, "modelName")
+        nr.addWidget(nm)
+        pl = mklabel(pill, "pill")
+        nr.addWidget(pl)
+        nr.addStretch(1)
+        v.addLayout(nr)
+        sub = mklabel("", "rowSub", wrap=True)
+        v.addWidget(sub)
+        h.addLayout(v, 1)
+        return row, nm, pl, sub
+
+    def _refresh_extras(self):
+        """Helpers + Web Hands rows (Settings > Brains)."""
+        if not hasattr(self, "helpers_pill"):
+            return
+        items = getattr(self, "_helpers_state", []) or []
+        live = [h for h in items if h.get("state") == "running"]
+        self.helpers_pill.setText(f"{len(live)} working" if live else "free")
+        self.helpers_pill.setProperty("off", not live)
+        if live:
+            self.helpers_sub.setText(" \u00b7 ".join(
+                f"#{h['id']} {h.get('task', '')[:40]}" for h in live[:3]))
+        elif items:
+            last = items[-1]
+            self.helpers_sub.setText(f"last: #{last['id']} {last.get('task', '')[:50]} "
+                                     f"\u2014 {last.get('state')}")
+        else:
+            self.helpers_sub.setText("a new job while Claude is busy runs here, "
+                                     "at the same time (up to 3)")
+        w = getattr(self, "_webhands", None) or {}
+        up = bool(w.get("connected"))
+        self.web_pill.setText("connected" if up else ("off" if not w.get("running", True)
+                                                      else "not connected"))
+        self.web_pill.setProperty("off", False)
+        self.web_pill.setProperty("warn", not up)
+        n, learned = int(w.get("routines") or 0), int(w.get("learned") or 0)
+        rt = f"{n} routine{'s' if n != 1 else ''}" + (f" ({learned} learned)" if learned else "")
+        if up:
+            self.web_sub.setText(f"clicks pages in {w.get('browser') or 'your browser'} "
+                                 f"by text, no screenshots \u00b7 {rt}")
+        elif w:
+            self.web_sub.setText("install once: python3 python/web_bridge.py install, "
+                                 "then Load unpacked browser-ext/aeon-web \u00b7 " + rt)
+        else:
+            self.web_sub.setText("starting\u2026")
+        for p in (self.helpers_pill, self.web_pill):
+            repolish(p)
+
     def _build_status_cards(self):
         """The old right rail's instruments, now at the top of Settings
         (design.md: Brains card -> brains line + Settings, usage -> ambient
@@ -6935,6 +7060,15 @@ class GoatWindow(QWidget):
         v.addWidget(self.model_sub)
         h.addLayout(v, 1)
         ml.addLayout(h)
+        # Helpers + Aeon Web Hands (2026-12-13): what runs next to Claude,
+        # and whether Aeon can drive his browser by text (no screenshots).
+        self.helpers_row, self.helpers_name, self.helpers_pill, self.helpers_sub = \
+            self._side_row("work", "Helpers", "side workers")
+        ml.addWidget(self.helpers_row)
+        self.web_row, self.web_name, self.web_pill, self.web_sub = \
+            self._side_row("globe", "Web Hands", "checking")
+        ml.addWidget(self.web_row)
+        self._refresh_extras()
         opts = getattr(page, "brain_opts", None)
         if opts is not None:
             ml.addWidget(opts)
@@ -7160,7 +7294,8 @@ class GoatWindow(QWidget):
 
     def _col_maybe_close(self):
         wp = self.work_panel
-        if self._side_pinned or wp.needs_you() or wp._t0 or wp.win_busy():
+        if (self._side_pinned or wp.needs_you() or wp._t0 or wp.win_busy()
+                or wp.helpers_running()):
             return
         if self.side.underMouse():
             self._col_linger_kick(4000)
@@ -7979,6 +8114,8 @@ class GoatWindow(QWidget):
         self.work_panel.set_scale(k)
         self.model_tile.setFixedSize(round(44 * k), round(44 * k))
         self.voice_tile.setFixedSize(round(44 * k), round(44 * k))
+        for _tile in getattr(self, "_extra_tiles", []):
+            _tile.setFixedSize(round(44 * k), round(44 * k))
         for r, rl, tile, _pill in self.sys_rows.values():
             rl.setContentsMargins(*m((4, 7, 4, 7)))
             rl.setSpacing(round(12 * k))
@@ -9210,6 +9347,26 @@ class GoatWindow(QWidget):
             self._spark(back=False)
             self._set_column(True)
             QTimer.singleShot(420, self.work_panel.flash)
+        elif kind == "helpers":
+            try:
+                items = json.loads(data)
+            except ValueError:
+                items = []
+            was = self.work_panel.helpers_running()
+            self.work_panel.set_helpers(items)
+            self._helpers_state = items
+            if self.work_panel.helpers_running():
+                if not was and not self._col_dismissed:
+                    self._set_column(True)
+            elif was:
+                self._col_linger_kick()
+            self._refresh_extras()
+        elif kind == "webhands":
+            try:
+                self._webhands = json.loads(data)
+            except ValueError:
+                self._webhands = {}
+            self._refresh_extras()
         elif kind == "work_tool" or kind == "work_step":
             self.work_panel.step(data)
             if getattr(self, "home_task", None) is not None:

@@ -28,7 +28,7 @@ function connect() {
   ws.onopen = () => {
     backoff = 1000;
     ws.send(JSON.stringify({hello: true, version: chrome.runtime.getManifest().version,
-                            ua: navigator.userAgent}));
+                            ua: navigator.userAgent, brave: !!navigator.brave}));
   };
   ws.onmessage = async (ev) => {
     let msg;

@@ -2286,6 +2286,18 @@ class PhoneServer:
         elif kind == "model":
             st["model"] = data
             msg = {"type": "model", "name": data}
+        elif kind == "helpers":
+            try:
+                st["helpers"] = json.loads(data)
+            except ValueError:
+                st["helpers"] = []
+            msg = {"type": "helpers", "list": st["helpers"]}
+        elif kind == "webhands":
+            try:
+                st["webhands"] = json.loads(data)
+            except ValueError:
+                st["webhands"] = None
+            msg = {"type": "webhands", "state": st["webhands"]}
         elif kind == "effort":
             st["effort"] = data
             msg = {"type": "effort", "level": data}

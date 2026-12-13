@@ -368,6 +368,14 @@ nav .badge.on{display:block;animation:blink 1.2s infinite}
       <div class="row" style="margin-top:12px;align-items:center"><span id="taskbrain" class="small"></span>
         <span><button class="btn red" id="stopbtn" style="display:none">Stop</button></span></div>
     </div>
+    <div class="card" id="helperscard" style="display:none">
+      <h3><span>Helpers</span><span id="helpersstate" class="small"></span></h3>
+      <ul id="helpers"></ul>
+    </div>
+    <div class="card" id="webcard" style="display:none">
+      <h3><span>Web Hands</span><span id="webstate" class="small"></span></h3>
+      <div id="websub" class="small"></div>
+    </div>
     <div class="card" id="thinkcard" style="display:none">
       <h3><span>Thinking</span></h3><div id="think"></div>
     </div>
@@ -711,6 +719,30 @@ function onWork(m) {
     renderTask(); setBusy(false); buzz();
     if (m.ev === "fail" && m.text) add("note", m.text);
   }
+}
+function setHelpers(list) {
+  list = list || [];
+  const live = list.filter(h => h.state === "running");
+  const show = live.concat(list.filter(h => h.state !== "running").slice(-2));
+  $("helperscard").style.display = show.length ? "" : "none";
+  $("helpersstate").textContent = live.length ? live.length + " working" : "free";
+  const ul = $("helpers"); ul.textContent = "";
+  const mark = {running: "\u25cf", done: "\u2713", failed: "\u2715", stopped: "\u25a0"};
+  for (const h of show) {
+    const li = document.createElement("li");
+    const secs = h.secs < 60 ? h.secs + "s" : Math.floor(h.secs / 60) + "m";
+    li.textContent = (mark[h.state] || "\u00b7") + " " + h.task + " \u2014 " +
+      (h.state === "running" ? (h.step || "starting") : (h.report || h.state)) + " \u00b7 " + secs;
+    ul.appendChild(li);
+  }
+}
+function setWeb(w) {
+  if (!w) return;
+  $("webcard").style.display = "";
+  $("webstate").textContent = w.connected ? "connected" : "not connected";
+  $("websub").textContent = (w.connected ? "clicks pages in " + (w.browser || "the browser") +
+    " by text, no screenshots" : "install the browser extension on the laptop (SETUP-linux.md)") +
+    " \u00b7 " + w.routines + " routines";
 }
 function setPlan(p) {
   if (!p) return;
@@ -1119,6 +1151,7 @@ function onSnapshot(m) {
   setBusy(!!(m.busy && task && task.state === "run"));
   doneList = m.done || []; renderDone(doneList);
   setPlan(s.plan); if (s.ctx) setCtx(s.ctx[0], s.ctx[1]);
+  setHelpers(s.helpers); setWeb(s.webhands);
   if (s.usage) $("toktxt").textContent = fmtTok(s.usage[0]) + " in · " + fmtTok(s.usage[1]) + " out";
   if (s.latency) $("lattxt").textContent = (s.latency / 1000).toFixed(1) + " s";
   setClaude(s.claude);
@@ -1190,6 +1223,8 @@ function connect() {
     }
     else if (m.type === "snapshot") onSnapshot(m);
     else if (m.type === "work") onWork(m);
+    else if (m.type === "helpers") setHelpers(m.list);
+    else if (m.type === "webhands") setWeb(m.state);
     else if (m.type === "brain") setBrain(m.model, m.effort, m.tier);
     else if (m.type === "model") { if (!busy) setBrain(m.name, ""); }
     else if (m.type === "ctx") setCtx(m.used, m.trim);

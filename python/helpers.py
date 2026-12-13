@@ -67,9 +67,11 @@ class HelperPool:
     """runner(helper, on_step) -> awaitable[str report]; raises on failure.
     notify(helper) is called once when a helper ends (done/failed/stopped)."""
 
-    def __init__(self, runner, notify=None, max_helpers: int = MAX_HELPERS):
+    def __init__(self, runner, notify=None, max_helpers: int = MAX_HELPERS,
+                 changed=None):
         self.runner = runner
         self.notify = notify
+        self.changed = changed          # called on start / step / end (the UI)
         self.max = max_helpers
         self.helpers: dict[int, Helper] = {}
         self._ids = itertools.count(1)
@@ -92,13 +94,33 @@ class HelperPool:
         for old in sorted(done, key=lambda x: x.t_end)[:-5]:
             self.helpers.pop(old.id, None)
         h.task_obj = asyncio.get_running_loop().create_task(self._run(h))
+        self._changed()
         return h
+
+    def _changed(self) -> None:
+        if self.changed:
+            try:
+                self.changed(self.snapshot())
+            except Exception:  # noqa: BLE001 — the UI never breaks a helper
+                pass
+
+    def snapshot(self) -> list[dict]:
+        """What the UI and phone show: newest last, finished ones too."""
+        now = time.monotonic()
+        out = []
+        for h in sorted(self.helpers.values(), key=lambda x: x.id)[-6:]:
+            out.append({"id": h.id, "task": h.task[:160], "state": h.state,
+                        "step": h.steps[-1] if h.steps else "",
+                        "secs": int((h.t_end or now) - h.t0),
+                        "report": " ".join(h.report.split())[-200:]})
+        return out
 
     async def _run(self, h: Helper):
         def on_step(text: str):
             d = " ".join(str(text).split())[:120]
             if d and (not h.steps or h.steps[-1] != d):
                 h.steps.append(d)
+                self._changed()
         try:
             report = await asyncio.wait_for(self.runner(h, on_step), TIMEOUT_S)
             h.report = (report or "").strip()
@@ -113,6 +135,7 @@ class HelperPool:
             h.state = "failed"
             h.report = f"{type(e).__name__}: {e}"
         h.t_end = time.monotonic()
+        self._changed()
         if self.notify:
             try:
                 self.notify(h)
