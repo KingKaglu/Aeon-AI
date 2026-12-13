@@ -633,7 +633,8 @@ UNSPEAKABLE_RE = re.compile(r"[`|{}\\<>_*#=]|https?://|[A-Za-z]:[/\\]")
 # Idle GOAT only engages when addressed by name; for WAKE_WINDOW_S after any
 # exchange it's an open conversation — no name needed mid-flow. Garble
 # variants cover how whisper actually mangles "goat". Typed input and
-# mid-task interjections are never gated. Disable: set GOAT_WAKE=off.
+# mid-task interjections are never gated. Off by default since 2026-12-13;
+# enable: GOAT_WAKE=on.
 WAKE_RE = re.compile(r"\b(goat|goats|goad|goot|gote|ghost|god|coat|goa|go at"
                      r"|aeon|aeons|eon|aion|ayon|ee on"
                      r"|გოატ|გოუთ|გოთ|ღოატ|ეონ|იონ)\b",
@@ -1916,7 +1917,10 @@ class GoatApp:
         self._quiet_warned = False  # gates the spoken "mic is too quiet" one
         # wake word: boot opens a conversation window (he just launched us);
         # after WAKE_WINDOW_S of silence, voice input must carry the name.
-        self.wake_enabled = os.environ.get("GOAT_WAKE", "on").lower() not in (
+        # Default off since 2026-12-13 (his order: "after me not talking you
+        # seem to ignore me ... waiting to hear your name, I don't want it").
+        # GOAT_WAKE=on brings the name gate back.
+        self.wake_enabled = os.environ.get("GOAT_WAKE", "off").lower() not in (
             "off", "0", "false")
         self.name_only = os.path.exists(NAME_ONLY_FILE)
         # Launched by Windows at login (ui_qt --startup, his order
