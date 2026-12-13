@@ -431,7 +431,10 @@ def move(x: int, y: int) -> tuple[int, int]:
         if not plat_linux.wayland() and shutil.which("xdotool"):
             plat_linux.ok(["xdotool", "mousemove", str(int(x)), str(int(y))])
         elif _hands("Warp", "ii", *_logical(x, y)) is None:
-            f = _scale_factor()   # ydotool counts logical pixels
+            # ydotool --absolute lands on real screen pixels here: dividing by
+            # Qt's devicePixelRatio (1.5 in Aeon) put clicks at 2/3 of the
+            # target (2026-12-13). GOAT_YDOTOOL_SCALE overrides if a setup differs.
+            f = float(os.environ.get("GOAT_YDOTOOL_SCALE", "1") or 1)
             with _flat_pointer():
                 _ydo("mousemove", "--absolute", "-x", str(int(x / f)),
                      "-y", str(int(y / f)))
