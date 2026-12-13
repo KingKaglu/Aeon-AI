@@ -68,6 +68,11 @@ working on GOAT's code. Background: `README.md`, `STATE.md` (dev journal), `AUDI
 - `screen_sense._settle`: after a click/type/key the view is polled (50 ms) instead of a fixed
   0.35 s sleep. `snap()` reads live eyes' cache first.
 
+- Routines (2026-12-13): `screen_routines.py` = saved `do` step lists (built-in `BUILTIN` + learned
+  in `workspace/screen-routines.json`); worker `computer` routine_*, voice `screen_do recipe=`, reflex on
+  his exact trigger phrase. Never store `confirm`. `scripts/screen_timing.py` = hands vs model time.
+- His-words gate: `screen_policy.heard()` (his words only) lets sign-out clicks pass for 5 min.
+
 ## Awareness (2026-11-16)
 - `awareness.py` = what GOAT notices while he's silent: a stream of changes with fixed scores
   (`workspace/awareness/stream.jsonl`, app names only, never titles), a measured self-state,

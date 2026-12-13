@@ -1028,6 +1028,7 @@ def match(text: str, lang: str = "en") -> Reflex | None:
     if not ENABLED:
         return None
     t = " ".join((text or "").split())
+    full_text = t
     if not t or len(t) > 220:
         return None          # a paragraph is never a device command
     # "open google AND tell me the news" is a conversation, not a reflex.
@@ -1075,6 +1076,12 @@ def match(text: str, lang: str = "en") -> Reflex | None:
         if got is not None:
             return got
     got = device_reflex.pc(t)
+    if got is not None:
+        return got
+
+    # A learned screen routine whose trigger IS what he said (2026-12-13):
+    # runs its saved steps locally, no model at all. Exact phrases only.
+    got = _routine_rule(full_text)
     if got is not None:
         return got
 
@@ -1173,6 +1180,25 @@ def match(text: str, lang: str = "en") -> Reflex | None:
                     # let a brain figure it out rather than trying the next
                     # pattern on the same words.
     return None
+
+
+def _routine_rule(text: str) -> "Reflex | None":
+    try:
+        import screen_routines
+        name = screen_routines.match(text)
+    except Exception:  # noqa: BLE001 — a broken routine file never costs the turn
+        return None
+    if not name or ENGINE is None or getattr(ENGINE, "loop", None) is None:
+        return None
+
+    def run(n=name, said=text):
+        import asyncio
+        try:
+            return asyncio.run_coroutine_threadsafe(
+                ENGINE.run_routine(n, said), ENGINE.loop).result(90)
+        except Exception as e:  # noqa: BLE001
+            return f"{DEFER}: routine {n} crashed: {e}"
+    return Reflex("routine", name, run)
 
 
 # A fast hand returns this prefix when the job needs eyes after all.

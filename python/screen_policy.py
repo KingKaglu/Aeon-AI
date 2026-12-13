@@ -102,6 +102,64 @@ def is_demo(url: str) -> bool:
     return bool(host) and any(host == h for h in DEMO_HOSTS)
 
 
+# HIS OWN WORDS (2026-12-13, his order "log out of TikTok takes minutes"):
+# "log out of TikTok" stopped twice at the gate — once on the menu's "Log out",
+# again on the dialog's "Log out" — each a spoken question and a wait for his
+# yes, to do the very thing he had just said. Signing out loses nothing and is
+# undone by signing in, so when HIS OWN recent words asked to log/sign out,
+# a click whose ONLY risky word is a sign-out word runs without asking.
+# Money, deleting, posting and banking windows are untouched: they still ask.
+# Fed from goat_app._talk / _direct_job (his words only — never page text).
+OWN_WORDS_OK = ("sign out", "log out", "გამოსვლა")
+_SIGNOUT_ASK_RE = re.compile(
+    r"\b(?:log|sign)\s*(?:me\s+)?(?:out|off)\b|\blog-?out\b|\bsign-?out\b|"
+    r"გამოსვლ\w*|გამოდი\w*|გამომიყვან\w*|გამოიყვან\w*|ლოგაუთ\w*|დალოგაუთ\w*|"
+    r"გამოლოგ\w*", re.IGNORECASE)
+OWN_WORDS_S = 5 * 60
+_signout_asked_at = 0.0
+
+
+def heard(text: str) -> bool:
+    """Call with HIS words only. True (and the clock starts) when they ask
+    to log or sign out of something."""
+    global _signout_asked_at
+    if _SIGNOUT_ASK_RE.search(str(text or "")):
+        import time
+        _signout_asked_at = time.monotonic()
+        return True
+    return False
+
+
+def forget() -> None:
+    global _signout_asked_at
+    _signout_asked_at = 0.0
+
+
+def _all_hits(text: str, words) -> list[str]:
+    low = _PATH_RE.sub(" ", (text or "").lower())
+    return [w for w in words if w in low]
+
+
+def covered_by_his_words(action: str, args: dict, window_title: str = "") -> bool:
+    """True when this gated action is exactly what his recent words asked
+    for: a click whose only risky word is a sign-out word, outside any
+    banking/checkout window, within OWN_WORDS_S of him asking to log out."""
+    import time
+    if not _signout_asked_at or time.monotonic() - _signout_asked_at > OWN_WORDS_S:
+        return False
+    if action not in ("click", "double_click", "click_mark", "click_text",
+                      "click_selector"):
+        return False
+    if _hit(window_title, RISKY_WINDOWS):
+        return False
+    args = args or {}
+    target = " ".join(str(args.get(k) or "") for k in
+                      ("label", "selector", "value", "target", "description",
+                       "text"))
+    hits = _all_hits(target, RISKY_WORDS)
+    return bool(hits) and all(h in OWN_WORDS_OK for h in hits)
+
+
 def classify(action: str, args: dict, window_title: str = "",
              url: str = "") -> tuple[str, str]:
     """Return (tier, reason). tier is AUTO or CONFIRM; reason explains why.

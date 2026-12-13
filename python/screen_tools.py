@@ -40,6 +40,7 @@ import guards
 import screen_browser
 import screen_hands
 import screen_policy
+import screen_routines
 import screen_sense
 
 LOG_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -64,6 +65,9 @@ def set_confirm_hook(fn) -> None:
     """
     global _confirm_hook
     _confirm_hook = fn
+
+
+_last_reply = 0.0     # monotonic time the last screen tool call returned
 
 
 def _record(entry: dict) -> None:
@@ -188,6 +192,11 @@ def _gate(action: str, args: dict) -> str | None:
     what = screen_policy.describe(action, args)
     if tier == screen_policy.AUTO:
         return None
+    if screen_policy.covered_by_his_words(action, args, title):
+        # He just said "log out of …": asking him again is the slow part.
+        _record({"tool": "gate", "action": action, "what": what,
+                 "status": "ok", "confirmed": "his words", "reason": reason})
+        return None
     if _confirm_hook:
         try:
             answer = _confirm_hook(action, reason, args)
@@ -253,9 +262,18 @@ COMPUTER_SCHEMA = {
                      "middle_click", "move", "drag", "scroll", "type", "key",
                      "windows", "focus", "window_state", "foreground",
                      "cursor", "pixel", "monitors", "wait", "log",
-                     "hide_self", "show_self"],
+                     "hide_self", "show_self", "hover_text",
+                     "routine_run", "routine_save", "routines",
+                     "routine_forget"],
             "description": "What to do. See the tool description.",
         },
+        "name": {"type": "string",
+                 "description": "routine_run / routine_save / routine_forget: "
+                                "the routine's name, e.g. tiktok_logout."},
+        "triggers": {"type": "array", "items": {"type": "string"},
+                     "description": "routine_save: his exact phrases for it, "
+                                    "EN and KA, e.g. [\"log out of tiktok\", "
+                                    "\"გამოდი ტიკტოკიდან\"]."},
         "steps": {
             "type": "array",
             "description": "do: the actions to run in a row, each an object "
@@ -358,6 +376,19 @@ first step that fails. One report comes back: a line per step, the last
 step's full result, and what did not run. A menu path, a form, a dialog
 (focus, click_text, type, key, wait_for) is ONE call, not five.
 "optional":true on a step = skip it quietly if it fails (a cookie banner).
+
+ROUTINES — a path that worked is never worked out twice:
+  routines       - list saved routines (built in + learned) with run stats.
+  routine_run    - name=...: run a saved routine in ONE local call (GOAT's
+                   window steps aside and comes back by itself). Check this
+                   list FIRST for any screen job he has asked for before.
+  routine_save   - name=... steps=[...the do steps that just WORKED...]
+                   triggers=[his phrases, EN + KA]. Save after any screen job
+                   that took more than one call, minus the steps that failed.
+                   His trigger phrase then runs it with no model at all.
+  routine_forget - name=...
+  hover_text     - text=...: move the mouse onto that text (menus that open
+                   on hover). Works as a do step.
 
 COORDINATES ARE REAL SCREEN PIXELS everywhere. For things that aren't text
 or controls (a board game cell, a map, a canvas) use screenshot: its yellow
@@ -484,6 +515,25 @@ async def _sight(action: str, args: dict, patience: float = 0.0) -> dict | None:
                 f"{o['name'][:30]!r} ({o['x']},{o['y']})" for o in hits[1:4]) + "."
         return _text(f"clicked {what} at ({x},{y}). {out[1]}.{more}")
 
+    if action == "hover_text":
+        want = args.get("text") or args.get("label")
+        if not want:
+            return _fail('hover_text needs text="what it says"')
+        hits = await asyncio.to_thread(screen_sense.find, str(want), target)
+        give_up = time.monotonic() + min(max(patience, 0.0), 30.0)
+        while not hits and time.monotonic() < give_up:
+            await asyncio.sleep(0.25)
+            hits = await asyncio.to_thread(screen_sense.find, str(want), target)
+        if not hits:
+            return _fail(f"no {want!r} on screen to hover")
+        h = hits[0]
+        out = await _run("computer", "move", dict(args, x=h["x"], y=h["y"]),
+                         screen_hands.move, h["x"], h["y"])
+        if isinstance(out, dict) and "content" in out:
+            return out
+        await asyncio.sleep(0.35)            # hover menus open on a delay
+        return _text(f"hovering {h['name'][:50]!r} at ({h['x']},{h['y']})")
+
     if action == "find":
         want = args.get("text") or args.get("label")
         if not want:
@@ -524,7 +574,8 @@ async def _sight(action: str, args: dict, patience: float = 0.0) -> dict | None:
 
 DO_MAX_STEPS = 15
 DO_PATIENCE_S = 3.0        # a step's text may still be opening: wait this long
-_NOT_A_STEP = ("do", "screenshot")
+_NOT_A_STEP = ("do", "screenshot", "routine_run", "routine_save",
+               "routines", "routine_forget")
 
 
 def _said(res: dict) -> str:
@@ -601,7 +652,56 @@ async def _do(args: dict) -> dict:
 
 @tool("computer", COMPUTER_DESC, COMPUTER_SCHEMA)
 async def computer(args: dict) -> dict:
-    return await _computer(args)
+    """The model's entry point: time the call AND the gap before it.
+    gap_ms = the model's thinking between two screen calls — the number
+    that says whether a slow job was slow hands or slow round trips
+    (summary: python scripts/screen_timing.py)."""
+    global _last_reply
+    t0 = time.monotonic()
+    gap = int((t0 - _last_reply) * 1000) if _last_reply else None
+    action = str((args or {}).get("action", "")).strip().lower()
+    try:
+        return await _computer(args)
+    finally:
+        _last_reply = time.monotonic()
+        entry = {"tool": "timing", "action": action,
+                 "ms": int((_last_reply - t0) * 1000)}
+        if gap is not None and gap < 15 * 60 * 1000:
+            entry["gap_ms"] = gap
+        try:
+            entry["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
+            with open(LOG_PATH, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry) + "\n")
+        except OSError:
+            pass
+
+
+async def run_routine(name: str) -> tuple[dict, bool, int]:
+    """Run a saved routine in one local go: GOAT steps aside, the steps run
+    through _do (every step still gated), GOAT comes back even on failure.
+    Returns (tool result, ok, ms) and counts the run."""
+    steps = screen_routines.steps_for(name)
+    if isinstance(steps, str):
+        return _fail(steps), False, 0
+    t0 = time.monotonic()
+    aside = False
+    try:
+        try:
+            r = await _computer({"action": "hide_self"})
+            aside = not r.get("isError")
+        except Exception:  # noqa: BLE001 — no window to move is fine
+            pass
+        res = await _do({"steps": steps})
+    finally:
+        if aside:
+            try:
+                await _computer({"action": "show_self"})
+            except Exception:  # noqa: BLE001
+                pass
+    ok = not res.get("isError")
+    ms = int((time.monotonic() - t0) * 1000)
+    screen_routines.record(name, ok, ms)
+    return res, ok, ms
 
 
 async def _computer(args: dict, patience: float = 0.0) -> dict:
@@ -611,6 +711,24 @@ async def _computer(args: dict, patience: float = 0.0) -> dict:
         return _fail("action is required")
     if action == "do":
         return await _do(args)
+    if action == "routines":
+        return _text(screen_routines.listing())
+    if action == "routine_run":
+        res, ok, ms = await run_routine(str(args.get("name") or ""))
+        if not ok:
+            return _fail(_said(res) + "\nThe routine did not finish: do the "
+                         "rest by hand, then routine_save the path that worked "
+                         "under the same name.")
+        return res
+    if action == "routine_save":
+        out = screen_routines.save(str(args.get("name") or ""),
+                                   args.get("steps"), args.get("triggers"),
+                                   str(args.get("label") or ""))
+        _record({"tool": "computer", "action": action, "what": out[:80],
+                 "status": "error" if out.startswith("ERROR") else "ok"})
+        return _fail(out) if out.startswith("ERROR") else _text(out)
+    if action == "routine_forget":
+        return _text(screen_routines.forget(str(args.get("name") or "")))
 
     def _xy():
         x, y = args.get("x"), args.get("y")

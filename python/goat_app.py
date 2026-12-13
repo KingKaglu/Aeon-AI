@@ -390,6 +390,7 @@ SCREEN: the `computer` tool is real sight and hands. Never say you can't see the
 - Loop: look (numbered marks from UI Automation + OCR) → click_mark / click_text (exact element, never a guessed pixel) → read the change report the action returns; find/read/wait_for instead of extra screenshots. LIVE SIGHT FIRST (his order 2026-11-01): navigate from the live cache only — look/find/read/wait_for and `live` (event digest) read the always-on live_eyes feed; NO plain screenshots to locate, type or check things (that includes trading sites like Binance). A plain screenshot + grid only when he asks to see one, or for pure pictures with no text/controls (board cells, maps, charts) after find/read came up empty. Wrong result = say so and fix.
 - GAMES: the `game` tool. GOAT plays ITSELF, live (his order 2026-11-02): get to the world via menus, then `game play` with goal + controls; its game mind sees the view ~1x/s and acts each frame; you read `status`, never screenshot loops. Autopilot rules only if he asks for them. Never online games with anti-cheat — the tool refuses; tell him why in one line. His own keyboard/mouse or "stop" ends play at once.
 - Speed: each call is a round trip, and the round trip is the slow part. BATCH (his order 2026-11-15): when you know the next steps, send them in ONE call — `computer` action=do steps=[{action:"focus",target:"Notepad"},{action:"click_text",text:"File"},{action:"click_text",text:"Save As"},{action:"type",text:"notes.txt"},{action:"key",text:"enter"}]; each step waits for its target to appear, the run stops at the first failure, one report comes back. A menu path, a form or a dialog is one call, never one call per click. Repeat keys with one press (times=N), verify once at the end, use region captures.
+- ROUTINES (his order 2026-12-13: easy screen jobs took minutes): before a screen job, if `computer` routines has one that fits, routine_run it (one call). After a screen job that took more than one call, routine_save the steps that worked + his phrases (EN+KA) as triggers; his phrase then runs it with no model. A stale/failed routine: finish by hand, re-save it.
 - CLOSING: a vague "close this" = ASK which window, by name. Never close/kill a terminal, a Claude session, or anything with unsaved work without his explicit yes (the close guard blocks it anyway).
 - Coordinates are real pixels; the yellow grid labels are real coordinates; cyan crosshair = mouse. Focus a window before typing; region-capture dialogs.
 - Your own window floats on top: call hide_self before driving another app and show_self when done, even on failure.
@@ -3131,6 +3132,7 @@ class GoatApp:
         if not text:
             return
         secret_paths.heard(text)     # his own words can open private files
+        screen_policy.heard(text)    # "log out of X" = no second ask
         self._merge_prev = None
         self._last_exchange = time.monotonic()
         self._his_last = self._last_exchange   # HIS words (awareness.py)
@@ -3439,15 +3441,34 @@ class GoatApp:
     async def _voice_screen(self, args: dict) -> str:
         """screen_do: the voice clicks a short path itself on GOAT's loop
         (his order 2026-12-13: simple things must be really fast)."""
-        steps = voice_hands.screen_steps(args or {})
-        if isinstance(steps, str):
-            return steps
+        args = args or {}
+        recipe = str(args.get("recipe") or "").strip().lower()
         try:
             import screen_tools
+            if recipe:
+                res, ok, ms = await screen_tools.run_routine(recipe)
+                said = screen_tools._said(res)[:3000] or "done"
+                return said if ok else f"FAILED: {said}"
+            steps = voice_hands.screen_steps(args)
+            if isinstance(steps, str):
+                return steps
             res = await screen_tools._do({"steps": steps})
             return screen_tools._said(res)[:3000] or "done"
         except Exception as e:  # noqa: BLE001 — a hand never kills the voice
             return f"ERROR: {type(e).__name__}: {e}"
+
+    async def run_routine(self, name: str, said: str = "") -> str:
+        """A learned routine fired by his exact words (reflex, 2026-12-13):
+        runs on GOAT's loop with no model. A failure DEFERs to the brain with
+        what happened, so the job still gets done (and re-learned)."""
+        import reflex as _rx
+        import screen_tools
+        res, ok, ms = await screen_tools.run_routine(name)
+        report = screen_tools._said(res)[:1500]
+        print(f"[routine] {name} ok={ok} {ms}ms", flush=True)
+        if ok:
+            return f"routine {name} done in {ms / 1000:.1f}s"
+        return f"{_rx.DEFER}: routine {name} stopped: {report}"
 
     def _voice_label(self) -> str:
         """Who is talking: Gemini Live, or the REST voice standing in."""
@@ -4376,6 +4397,7 @@ class GoatApp:
         """His work button / dropped files: straight to Claude, and the voice
         says so (and tells him the result when the watch reports it)."""
         secret_paths.heard(his)      # a typed work order is his own words too
+        screen_policy.heard(his)
         lang = self.turn_lang if self.turn_lang in ("en", "ka") else "en"
         pool = ACK_HANDOFF[lang]
         self._ho_i = (getattr(self, "_ho_i", -1) + 1) % len(pool)
