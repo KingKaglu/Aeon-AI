@@ -646,6 +646,8 @@ async def _do(args: dict) -> dict:
             res = await _computer(step, patience=DO_PATIENCE_S)
         except Exception as exc:  # noqa: BLE001 — a step that throws is a failed step
             res = _fail(f"{act} failed: {exc}")
+        if act in TAPE_ACTIONS or act in TAPE_BLOCKERS:
+            _tape_add(dict(step), not res.get("isError"))
         said = " ".join(_said(res).split()) or "ok"
         failed = bool(res.get("isError"))
         last = i == len(steps)
@@ -684,9 +686,13 @@ async def computer(args: dict) -> dict:
     action = str((args or {}).get("action", "")).strip().lower()
     try:
         if action in _FREE_ACTIONS:
-            return await _computer(args)
-        async with SCREEN_LOCK:
-            return await _computer(args)
+            res = await _computer(args)
+        else:
+            async with SCREEN_LOCK:
+                res = await _computer(args)
+        if action in TAPE_ACTIONS or action in TAPE_BLOCKERS:
+            _tape_add(dict(args or {}), not res.get("isError"))
+        return res
     finally:
         _last_reply = time.monotonic()
         entry = {"tool": "timing", "action": action,
@@ -695,6 +701,56 @@ async def computer(args: dict) -> dict:
             entry["gap_ms"] = gap
         entry["at"] = time.strftime("%Y-%m-%d %H:%M:%S")
         _log_line(entry)
+
+
+# ---- the tape: every job teaches a routine (2026-12-13) ------------------
+# His order: "not just TikTok — every task should be this fast". While the
+# main worker does a job, the replayable steps that SUCCEEDED are taped; when
+# the job ends well, goat_app saves them as a routine under his words, so the
+# same request next time is one local run (reflex on his exact phrase, or the
+# voice's screen_do recipe= for a paraphrase). Not replayable = not saved:
+# pixel coordinates and marks (the screen moves), typed text and filled
+# values (could be private), a job that already ran a routine.
+_tape: list | None = None
+_tape_bad = ""
+TAPE_ACTIONS = ("click_text", "hover_text", "key", "focus", "wait_for",
+                "window_state", "scroll")
+TAPE_BLOCKERS = ("click", "double_click", "right_click", "middle_click",
+                 "click_mark", "drag", "move", "type", "routine_run", "game")
+
+
+def tape_start() -> None:
+    global _tape, _tape_bad
+    _tape, _tape_bad = [], ""
+
+
+def tape_stop() -> tuple[list, str]:
+    """(steps, why-not) and stop taping. why-not empty = replayable."""
+    global _tape, _tape_bad
+    steps, bad = list(_tape or []), _tape_bad
+    _tape, _tape_bad = None, ""
+    if not bad and not steps:
+        bad = "no screen steps"
+    if not bad and len(steps) > screen_routines.MAX_STEPS:
+        bad = f"{len(steps)} steps, more than a routine holds"
+    return steps, bad
+
+
+def _tape_add(step: dict, ok: bool) -> None:
+    global _tape_bad
+    if _tape is None or not ok:
+        return
+    act = step.get("action")
+    if act in TAPE_BLOCKERS:
+        _tape_bad = _tape_bad or f"{act} is not replayable"
+        return
+    if act == "web" and step.get("op") in ("fill", "type", "eval"):
+        _tape_bad = _tape_bad or "typed values are not saved"
+        return
+    clean = {k: v for k, v in step.items() if k not in ("confirm",) and v is not None}
+    if _tape and _tape[-1] == clean:
+        return                          # a retry of the same step
+    _tape.append(clean)
 
 
 def _routines_changed() -> None:
@@ -1098,6 +1154,20 @@ _WEB_ACTIONS = ("status", "tabs", "open", "activate", "focus", "close",
                 "wait_for")
 
 
+def _tape_web(action: str, args: dict, res: dict) -> None:
+    op = {"click_selector": "click", "fill_selector": "fill", "type": "fill",
+          "focus": "activate", "click": "click_text" if args.get("text") else "click"
+          }.get(action, action)
+    if op not in ("click_text", "click", "hover", "fill", "open", "activate",
+                  "navigate", "wait_for"):
+        return
+    step = {"action": "web", "op": op}
+    for k in ("match", "text", "selector", "url", "nth", "label"):
+        if args.get(k) is not None:
+            step[k] = args[k]
+    _tape_add(step, not res.get("isError"))
+
+
 async def _web(action: str, args: dict) -> dict:
     """One browser action through the extension (his everyday browser)."""
     br = web_bridge.get()
@@ -1208,7 +1278,9 @@ async def browser(args: dict) -> dict:
     b = screen_browser
 
     if web_bridge.ready() and action in _WEB_ACTIONS:
-        return await _web(action, args)
+        res = await _web(action, args)
+        _tape_web(action, args, res)
+        return res
     if action in ("click_text", "find", "hover", "wait_for"):
         return _fail("the Aeon Web Hands extension isn't connected, so the page "
                      "can't be read by text. Use selector click/fill on GOAT's "

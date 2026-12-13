@@ -101,6 +101,31 @@ async def main():
                                       "text": "More"})
     check("web do-step", "more" in said(r), said(r))
 
+    # The tape: a job's successful replayable steps become a routine.
+    screen_tools.tape_start()
+    await B({"action": "activate", "match": "gmail"})
+    await B({"action": "click_text", "match": "gmail", "text": "Inbox"})
+    await B({"action": "click_text", "match": "gmail", "text": "Inbox"})   # retry
+    await B({"action": "find", "match": "gmail", "text": "Promotions"})    # looking
+    await B({"action": "click_text", "match": "shop", "text": "Pay now"})  # gated: not taped
+    steps, why = screen_tools.tape_stop()
+    check("tape keeps acting steps once", why == "" and len(steps) == 2 and
+          steps[1] == {"action": "web", "op": "click_text", "match": "gmail",
+                       "text": "Inbox"}, f"{why} {steps}")
+    screen_tools.tape_start()
+    await B({"action": "fill", "match": "gmail", "text": "Password", "value": "x"})
+    steps, why = screen_tools.tape_stop()
+    check("typed values never taped", "typed" in why, why)
+    steps, why = screen_tools.tape_stop()
+    check("tape off between jobs", why == "no screen steps")
+    import screen_routines
+    out = screen_routines.save(screen_routines.auto_name("open my gmail inbox"),
+                               [{"action": "web", "op": "activate", "match": "gmail"},
+                                {"action": "web", "op": "click_text", "match": "gmail",
+                                 "text": "Inbox"}], ["open my gmail inbox"])
+    check("learned routine matches his words", screen_routines.match(
+        "Open my Gmail inbox") == "open_my_gmail_inbox", out)
+
     screen_policy.heard("log me out of tiktok")
     fake.calls.clear()
     res, ok, ms = await screen_tools.run_routine("tiktok_logout")

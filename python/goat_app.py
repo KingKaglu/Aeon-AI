@@ -391,7 +391,7 @@ SCREEN: the `computer` tool is real sight and hands. Never say you can't see the
 - GAMES: the `game` tool. GOAT plays ITSELF, live (his order 2026-11-02): get to the world via menus, then `game play` with goal + controls; its game mind sees the view ~1x/s and acts each frame; you read `status`, never screenshot loops. Autopilot rules only if he asks for them. Never online games with anti-cheat — the tool refuses; tell him why in one line. His own keyboard/mouse or "stop" ends play at once.
 - Speed: each call is a round trip, and the round trip is the slow part. BATCH (his order 2026-11-15): when you know the next steps, send them in ONE call — `computer` action=do steps=[{action:"focus",target:"Notepad"},{action:"click_text",text:"File"},{action:"click_text",text:"Save As"},{action:"type",text:"notes.txt"},{action:"key",text:"enter"}]; each step waits for its target to appear, the run stops at the first failure, one report comes back. A menu path, a form or a dialog is one call, never one call per click. Repeat keys with one press (times=N), verify once at the end, use region captures.
 - WEB = DOM, NEVER PIXELS (2026-12-13): anything inside a web page goes through `browser` (Aeon Web Hands extension = his everyday browser, his sign-ins): click_text/find/hover/fill/wait_for/text by what the page SAYS, match=tab title or URL. One call per click, milliseconds, no screenshots or OCR. `computer` only for native apps or when `browser` status says the extension isn't connected. In `do`/routines a web step is {action:"web",op:"click_text",match:"tiktok",text:"Log out"}.
-- ROUTINES (his order 2026-12-13: easy screen jobs took minutes): before a screen job, if `computer` routines has one that fits, routine_run it (one call). After a screen job that took more than one call, routine_save the steps that worked + his phrases (EN+KA) as triggers; his phrase then runs it with no model. A stale/failed routine: finish by hand, re-save it.
+- ROUTINES (his order 2026-12-13: easy screen jobs took minutes): before a screen job, if `computer` routines has one that fits, routine_run it (one call). Aeon tapes your successful replayable steps and saves them as a routine under his words when the job ends (automatic; pixel clicks and typed text are never saved) — so prefer click_text / browser click_text over coordinates, and avoid detours. routine_save yourself only to add his other phrasings (EN+KA) or fix a path. A stale/failed routine: finish by hand, re-save it.
 - CLOSING: a vague "close this" = ASK which window, by name. Never close/kill a terminal, a Claude session, or anything with unsaved work without his explicit yes (the close guard blocks it anyway).
 - Coordinates are real pixels; the yellow grid labels are real coordinates; cyan crosshair = mouse. Focus a window before typing; region-capture dialogs.
 - Your own window floats on top: call hide_self before driving another app and show_self when done, even on failure.
@@ -1054,6 +1054,33 @@ async def _close_guard_hook(input_data, tool_use_id, context):
             "CONFIRM FIRST: " + reason + ". Ask Giorgi in one short line, "
             "wait for his next explicit yes, then retry this exact command "
             "unchanged once. No action has happened yet.")}}
+
+
+# Words that point at what's on screen NOW: a routine taped under them
+# would replay on whatever is there next time.
+_DEICTIC_RE = re.compile(
+    r"\b(?:this|that|these|those|here|there|it)\b|\bეს\b|\bის\b|ამას|იმას|აქ\b|იქ\b",
+    re.IGNORECASE)
+
+
+def _routines_note() -> str:
+    """Saved screen routines for the voice: when he asks for one of these in
+    other words, screen_do recipe=<name> runs it at once (no Claude)."""
+    try:
+        import screen_routines
+        rows = []
+        for name, r in sorted(screen_routines.all_routines().items()):
+            if screen_routines.stale(name):
+                continue
+            trig = (r.get("triggers") or [""])[0]
+            rows.append(f"{name}" + (f" ({trig})" if trig else ""))
+        if not rows:
+            return ""
+        return ("[Saved screen routines — when he asks for one of these, even in "
+                "other words, call screen_do recipe=<name>; it runs in seconds]\n"
+                + "; ".join(rows[:20]))
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _browser_name(ua: str) -> str:
@@ -3619,6 +3646,9 @@ class GoatApp:
         hnote = self.helpers.status_note() if getattr(self, "helpers", None) else ""
         if hnote:
             blocks.append(hnote)
+        rnote = _routines_note()
+        if rnote:
+            blocks.append(rnote)
         if kind == "user":
             final = self._watch.take_final()
             if final is not None:
@@ -4257,6 +4287,7 @@ class GoatApp:
         h = pool.start(task, his, depth)
         if h is None:
             return False
+        screen_tools._tape_bad = "a helper drove the screen too"
         print(f"[helper #{h.id}] start ({depth}): {task[:90]!r}", flush=True)
         self.emit("status", f"helper #{h.id} started: {task[:60]}")
         return True
@@ -4600,14 +4631,42 @@ class GoatApp:
             self._pending_handoff = ""
         await self._route_effort(task, deep, tier)
         self._tl_prep = time.monotonic() - self._tl_t0
+        pool = getattr(self, "helpers", None)
+        if pool is None or not pool.running():
+            screen_tools.tape_start()       # this job may teach a routine
         await self.client.query(send)
 
     def _worker_finished(self, state: str, report: str):
         """Claude's job ended: hand the outcome to the watch (the voice says it)."""
         self._job_silent = False
+        self._learn_routine(state)
         self._watch.finish(state, report)
         cut = 120 if state == "done" else 400   # a failure keeps its reason
         print(f"[claude] job {state}: {(report or '')[:cut]!r}", flush=True)
+
+    def _learn_routine(self, state: str) -> None:
+        """A screen job that went well becomes a routine under his words
+        (screen_tools tape, 2026-12-13): next time it's one local run."""
+        try:
+            steps, why_not = screen_tools.tape_stop()
+            if state != "done" or why_not:
+                return
+            task, his, _depth = getattr(self, "_job_args", ("", "", ""))
+            said = (his or task or "").strip()
+            if not said or len(said) > 120 or _DEICTIC_RE.search(said):
+                return                      # "click that" means nothing later
+            if len(steps) < 2:
+                return                      # one step is already fast
+            import screen_routines
+            name = screen_routines.auto_name(said)
+            out = screen_routines.save(name, steps, [said],
+                                       note=f"learned from: {said[:80]}")
+            print(f"[routine] learned: {out}", flush=True)
+            if not out.startswith("ERROR"):
+                self.emit("status", f"learned routine: {name}")
+                self.emit_webhands()
+        except Exception as e:  # noqa: BLE001 — learning never costs the job
+            print(f"[routine] learn failed: {e}", flush=True)
 
     async def _watch_loop(self):
         """The voice keeping an eye on Claude: once a second, is there news

@@ -170,6 +170,18 @@ def save(name: str, steps, triggers=None, note: str = "") -> str:
     return f"saved routine {name!r}: {len(clean)} steps, {len(trig)} trigger phrases"
 
 
+def auto_name(said: str) -> str:
+    """A routine name from his words: "log out of TikTok" -> log_out_of_tiktok.
+    Georgian words keep their letters' latin-free form out: falls back to a
+    stable hash so the same words always land on the same routine."""
+    import hashlib
+    words = re.findall(r"[a-z0-9]+", _norm(said))
+    stem = "_".join(words)[:40].strip("_")
+    if len(stem) < 4:
+        stem = "task_" + hashlib.sha1(_norm(said).encode()).hexdigest()[:8]
+    return stem
+
+
 def forget(name: str) -> str:
     name = str(name or "").strip().lower()
     with _lock:
