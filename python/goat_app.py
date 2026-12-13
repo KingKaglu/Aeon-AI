@@ -5943,7 +5943,7 @@ class GoatApp:
         if self.quiet_boot:
             # No open conversation window at login: only his name wakes me.
             self._last_exchange = time.monotonic() - WAKE_WINDOW_S - 1
-            self._asleep = True
+            self._asleep = self.wake_enabled   # GOAT_WAKE off = never asleep (2026-12-13)
         elif away_h is not None and away_h >= BRIEFING_AFTER_H:
             now = datetime.datetime.now()
             await self._talk(
