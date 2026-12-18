@@ -123,7 +123,7 @@ Also know:
 See [SETUP.md](SETUP.md) for the full fresh-machine guide. In short:
 
 ```powershell
-git clone https://github.com/KingKaglu/goat-standalone.git Aeon
+git clone https://github.com/KingKaglu/Aeon-AI.git Aeon
 cd Aeon
 powershell -ExecutionPolicy Bypass -File setup.ps1 -CheckOnly   # report what is missing
 powershell -ExecutionPolicy Bypass -File setup.ps1              # fix what it can
@@ -208,7 +208,7 @@ Built on: [Claude Agent SDK](https://docs.claude.com/en/api/agent-sdk/overview) 
 (ფასიანი გეგმა), Gemini API key, მიკროფონი და ინტერნეტი.
 
 ```powershell
-git clone https://github.com/KingKaglu/goat-standalone.git Aeon
+git clone https://github.com/KingKaglu/Aeon-AI.git Aeon
 cd Aeon
 powershell -ExecutionPolicy Bypass -File setup.ps1
 ```
