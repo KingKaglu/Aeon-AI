@@ -241,7 +241,7 @@ def alarm_or_timer(t: str) -> "object | None":
         if hm is None:
             return None
         h, mi = hm
-        label = (m.group("label") or "GOAT").strip(" .,!?")
+        label = (m.group("label") or "Aeon").strip(" .,!?")
         clock = _intent("android.intent.action.SET_ALARM", extras={
             "android.intent.extra.alarm.HOUR": h,
             "android.intent.extra.alarm.MINUTES": mi,
@@ -268,7 +268,7 @@ def alarm_or_timer(t: str) -> "object | None":
             "phone", f"timer {s}s",
             _run(_intent("android.intent.action.SET_TIMER", extras={
                 "android.intent.extra.alarm.LENGTH": s,
-                "android.intent.extra.alarm.MESSAGE": "GOAT",
+                "android.intent.extra.alarm.MESSAGE": "Aeon",
                 "android.intent.extra.alarm.SKIP_UI": True})),
             speak=f"Sir, starting a {nice} timer on your phone.")
     m = _P_TORCH_RE.match(t)            # the laptop has no torch
@@ -321,7 +321,7 @@ _PHONE_APPS = {
     "ჯიმეილი": "Gmail", "mail": "Gmail", "email": "Gmail",
     "messages": "Messages", "sms": "Messages", "contacts": "Contacts",
     "camo": "Camo", "chat gpt": "ChatGPT", "chatgpt": "ChatGPT",
-    "claude": "Claude", "goat": "GOAT",
+    "claude": "Claude", "goat": "GOAT", "aeon": "GOAT",
     "პარამეტრები": "settings", "სეთინგები": "settings",
 }
 _P_NOT_APP_RE = re.compile(
@@ -603,22 +603,22 @@ _W_RADIO_RE = re.compile(
 _W_RESTART_RE = re.compile(
     # Bare "reload" is the page (reflex _REFRESH_RE) and bare "reboot" is the
     # machine — only a bare "restart" means me.
-    r"^(?:(?:re-?start|relaunch)(?:\s+(?:goat|yourself|the\s+goat|goat\s+app))?|"
-    r"(?:reboot|reload)\s+(?:goat|yourself)|goat\s+restart(?:\s+yourself)?|"
-    r"გადაიტვირთე|გადატვირთე\s+(?:გოატ\w*|თავი)|დარესტარტდი)\s*[.!?]*$",
+    r"^(?:(?:re-?start|relaunch)(?:\s+(?:goat|aeon|yourself|the\s+goat|goat\s+app|aeon\s+app))?|"
+    r"(?:reboot|reload)\s+(?:goat|aeon|yourself)|(?:goat|aeon)\s+restart(?:\s+yourself)?|"
+    r"გადაიტვირთე|გადატვირთე\s+(?:გოატ\w*|ეონ\w*|თავი)|დარესტარტდი)\s*[.!?]*$",
     re.IGNORECASE)
 
 
 _W_QUIT_RE = re.compile(
-    r"^(?:(?:shut|turn|switch|power)\s+(?:yourself|goat)\s+(?:down|off)|"
-    r"(?:shut|turn|switch|power)\s+(?:down|off)\s+(?:yourself|goat|the\s+goat)|"
-    r"(?:close|quit|exit|kill)\s+(?:yourself|goat|the\s+goat(?:\s+app)?)|"
-    r"goat\s+(?:shut\s+down|turn\s+off|quit|exit)|"
-    r"გამოირთე|გაითიშე|გამორთე\s+(?:თავი|გოატ\w*))\s*[.!?]*$", re.IGNORECASE)
+    r"^(?:(?:shut|turn|switch|power)\s+(?:yourself|goat|aeon)\s+(?:down|off)|"
+    r"(?:shut|turn|switch|power)\s+(?:down|off)\s+(?:yourself|goat|aeon|the\s+goat)|"
+    r"(?:close|quit|exit|kill)\s+(?:yourself|goat|aeon|the\s+goat(?:\s+app)?)|"
+    r"(?:goat|aeon)\s+(?:shut\s+down|turn\s+off|quit|exit)|"
+    r"გამოირთე|გაითიშე|გამორთე\s+(?:თავი|გოატ\w*|ეონ\w*))\s*[.!?]*$", re.IGNORECASE)
 
 
 def pc(t: str, raw: str = "") -> "object | None":
-    """Windows-side settings and GOAT's own restart. `t` is normalized."""
+    """Windows-side settings and Aeon's own restart. `t` is normalized."""
     import reflex
     t = re.sub(r"\s*,\s*", " ", t).strip()
     if _W_RESTART_RE.match(t):

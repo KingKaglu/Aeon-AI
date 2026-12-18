@@ -1,11 +1,14 @@
-# Setting GOAT up on a fresh Windows
+# Setting Aeon up on a fresh Windows
 
 Takes a few minutes if you have the Google backup.
+
+Aeon was called GOAT until November 2026; files, folders and `GOAT_*` switches keep
+the old name so existing setups work unchanged.
 
 ## 1. Restore the folder
 
 Restore `projects\goat-standalone-master` from the Google backup. Any path works:
-GOAT finds its home from its own location (`python/goat_paths.py`). To point it
+Aeon finds its home from its own location (`python/goat_paths.py`). To point it
 somewhere else, set the `GOAT_ROOT` environment variable.
 
 The backup must include these, because they are not in git:
@@ -50,7 +53,7 @@ firewall rule (`GOAT phone 8797`, TCP inbound). It finishes with a
 ## 5. Start
 
 Double-click `GOAT.bat`, or log out and back in (autostart brings it up asleep).
-Say "GOAT, are you working?" or run `py -3.13 python\goat_doctor.py`.
+Say "Aeon, are you working?" or run `py -3.13 python\goat_doctor.py`.
 
 ## Optional
 
@@ -68,4 +71,4 @@ Say "GOAT, are you working?" or run `py -3.13 python\goat_doctor.py`.
 | `GOAT_TWO_BRAINS` | on | Gemini talks, Claude works. `off` = one brain. |
 | `GOAT_TASK_ROUTER` | on | Big tasks go straight to Claude before the voice answers. `off` = the voice decides. |
 | `GOAT_BRAIN_ROUTE` | on | Talk/task/deep tiers in one-brain mode. |
-| `GOAT_ROOT` | (auto) | Overrides GOAT's home folder. |
+| `GOAT_ROOT` | (auto) | Overrides Aeon's home folder. |

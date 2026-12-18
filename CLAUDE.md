@@ -1,6 +1,11 @@
-# GOAT — notes for working on this repo
+# Aeon (formerly GOAT) — notes for working on this repo
 
-GOAT is Giorgi's personal voice assistant on Windows (PySide6 window, Python 3.13).
+Aeon is Giorgi's personal voice assistant on Windows (PySide6 window, Python 3.13). It was called
+GOAT until 2026-11-16; the GitHub repo is still `KingKaglu/goat-standalone` (rename to
+`Aeon` pending, GitHub redirects the old URL after it). User-facing text
+(prompts, window, phone page, docs) says Aeon; internal names keep GOAT on purpose so his setup keeps
+working: `GOAT_*` env vars, `GOAT.bat`, `goat_app.py`/`GoatApp`, `.goat-secrets.json`, `workspace/`
+paths and the bubble APK's launcher label. Wake/restart/quit regexes accept both names.
 `workspace/CLAUDE.md` is GOAT's *own* memory, loaded by GOAT's worker brain; this file is for
 working on GOAT's code. Background: `README.md`, `STATE.md` (dev journal), `AUDIT.md` + `PLAN.md`
 (2026-11-06 audit and what was done about it).

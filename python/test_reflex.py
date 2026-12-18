@@ -334,6 +334,7 @@ hits("open Google on my laptop", "open_url", detail="google.com")
 hits("open the downloads folder", "open_path", detail="downloads")
 hits("open documents", "open_path", detail="documents")
 hits("Restart GOAT.", "restart")
+hits("Restart Aeon.", "restart")
 hits("Restart.", "restart")
 hits("Hello GOAT, please restart now.", "restart")
 hits("reload", "keys", detail="refresh")       # the page, not GOAT

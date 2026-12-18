@@ -483,6 +483,7 @@ def endpoint_words():
     check("endpoint: trailing conjunction keeps the turn open",
           f("open google and") is False and f("მინდა რომ") is False)
     check("endpoint: a bare wake word waits for the sentence", f("Goat.") is False)
+    check("endpoint: the new name waits too", f("Aeon.") is False)
     check("endpoint: nothing heard is unknown", f("") is None and f(None) is None)
 
 

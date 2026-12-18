@@ -465,7 +465,7 @@ class ProactiveCard(QFrame):
             self._place(final=True)
 
     # ---- public ----
-    def push(self, text: str, kicker: str = "GOAT", tone: str = "accent",
+    def push(self, text: str, kicker: str = "Aeon", tone: str = "accent",
              actions: list | None = None, key: str = ""):
         """actions: [(label, callable), ...], first one is the primary.
         `key` replaces a waiting/showing card with the same key (no pile-up)."""

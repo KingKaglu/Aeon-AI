@@ -101,7 +101,7 @@ def available() -> bool:
 # Names/terms Scribe should be biased toward hearing; stt-fixes.json values
 # are folded in too, so every learned correction also becomes a hint.
 KEYTERM_SEED = [
-    "GOAT", "გოატი", "გიორგი", "Claude", "ქლოდი", "Fable", "Opus", "Gemini",
+    "Aeon", "ეონი", "GOAT", "გოატი", "გიორგი", "Claude", "ქლოდი", "Fable", "Opus", "Gemini",
     # his own projects and the words he says around them — these are exactly
     # the tokens a general ka model guesses wrong (measured: ფასმეტრი →
     # "თასმეტრის"), and they are what most of his orders are ABOUT.

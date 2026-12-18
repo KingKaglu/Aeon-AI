@@ -5667,7 +5667,7 @@ class GoatWindow(QWidget):
         g = self.goat
         muted = bool(g and g.mic_muted)
         e = [
-            Entry(A, "Restart Aeon", "action", self.restart_goat, "reload reboot goat"),
+            Entry(A, "Restart Aeon", "action", self.restart_goat, "reload reboot goat aeon"),
             Entry(A, "New chat", "Ctrl N", self.new_chat, "fresh clear reset"),
             Entry(A, "Unmute the mic" if muted else "Mute the mic", "Ctrl M",
                   self.toggle_mic, "microphone listen quiet"),
