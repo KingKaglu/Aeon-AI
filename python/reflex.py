@@ -1014,10 +1014,10 @@ def match(text: str, lang: str = "en") -> Reflex | None:
     # went to the brain — the anchored patterns below sank on one "please".
     # Phone orders go to the phone's own command channel, never to taps.
     import device_reflex
-    # "shut down GOAT": normalize drops the name as a vocative, so ask first
+    # "shut down Aeon": normalize drops the name as a vocative, so ask first
     q = re.sub(r"^(?:(?:ok(?:ay)?|please|hey|now)\W+)+|\W+please\W*$", "", t,
                flags=re.IGNORECASE)
-    if device_reflex._W_QUIT_RE.match(q) and re.search(r"goat|გოატ", q, re.IGNORECASE):
+    if device_reflex._W_QUIT_RE.match(q) and re.search(r"goat|aeon|გოატ|ეონ", q, re.IGNORECASE):
         return device_reflex.pc(q)
     bare, device = device_reflex.normalize(t)
     if device == "phone":

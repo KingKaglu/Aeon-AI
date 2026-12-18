@@ -825,7 +825,7 @@ def do_action(d: dict):
 
 _LOGIN = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GOAT</title><style>
+<title>Aeon</title><style>
 html,body{margin:0;height:100%;background:#0e0e0f;color:#eceae4;
 font:16px system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 body{display:flex;align-items:center;justify-content:center}

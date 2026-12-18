@@ -38,7 +38,7 @@ _OPEN_KA = frozenset("""
 _OPEN_END_PUNCT = re.compile(r"(?:[,;:\-–—]|\.\.\.|…)\s*$")
 _TERMINAL = re.compile(r"[.!?]\s*[\"')\]]*\s*$")
 _WORD = re.compile(r"[\w']+", re.UNICODE)
-_WAKE_ONLY = re.compile(r"^(?:hey\s+|ok(?:ay)?\s+)?(?:goat|გოუთ|გოატ|გოტ)\W*$",
+_WAKE_ONLY = re.compile(r"^(?:hey\s+|ok(?:ay)?\s+)?(?:aeon|eon|aion|ayon|goat|ეონ|გოუთ|გოატ|გოტ)\W*$",
                         re.IGNORECASE | re.UNICODE)
 
 

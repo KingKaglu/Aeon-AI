@@ -62,14 +62,14 @@ SETTING = {
 SHORT = {
     # GOAT's own alarm clock in the phone app (2026-11-02): set/list/off by command.
     "alarm": lambda r: {"op": "alarm_set", "h": int(r[0]), "m": int(r[1]),
-                        "label": r[2] if len(r) > 2 else "GOAT", "days": r[3] if len(r) > 3 else ""},
+                        "label": r[2] if len(r) > 2 else "Aeon", "days": r[3] if len(r) > 3 else ""},
     "clock_alarm": lambda r: _i("android.intent.action.SET_ALARM", extras={
         "android.intent.extra.alarm.HOUR": int(r[0]), "android.intent.extra.alarm.MINUTES": int(r[1]),
-        "android.intent.extra.alarm.MESSAGE": r[2] if len(r) > 2 else "GOAT",
+        "android.intent.extra.alarm.MESSAGE": r[2] if len(r) > 2 else "Aeon",
         "android.intent.extra.alarm.SKIP_UI": True}),
     "timer": lambda r: _i("android.intent.action.SET_TIMER", extras={
         "android.intent.extra.alarm.LENGTH": int(r[0]),
-        "android.intent.extra.alarm.MESSAGE": r[1] if len(r) > 1 else "GOAT",
+        "android.intent.extra.alarm.MESSAGE": r[1] if len(r) > 1 else "Aeon",
         "android.intent.extra.alarm.SKIP_UI": True}),
     "dial": lambda r: _i("android.intent.action.DIAL", "tel:" + r[0]),
     "sms": lambda r: _i("android.intent.action.SENDTO", "smsto:" + r[0], extras={"sms_body": r[1] if len(r) > 1 else ""}),

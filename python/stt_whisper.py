@@ -74,9 +74,9 @@ FIXES_FILE = os.path.join(GOAT_ROOT, "stt-fixes.json")
 # The brain adds to this indirectly: every stt-fixes.json value is folded
 # into the prompt at server start.
 SEED_VOCAB = [
-    "GOAT", "Giorgi", "KingKaglu", "Claude", "Fable 5", "Sonnet", "Anthropic",
+    "Aeon", "GOAT", "Giorgi", "KingKaglu", "Claude", "Fable 5", "Sonnet", "Anthropic",
     "Python", "whisper", "Piper", "Ava", "echo cancellation", "barge-in",
-    "restart GOAT", "workspace", "fullscreen", "design", "app", "model",
+    "restart Aeon", "workspace", "fullscreen", "design", "app", "model",
 ]
 
 

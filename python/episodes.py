@@ -41,7 +41,7 @@ START = "<!-- episodes:start -->"
 END = "<!-- episodes:end -->"
 
 SYSTEM = (
-    "You are GOAT, Giorgi's personal voice assistant, writing your own diary "
+    "You are Aeon (formerly GOAT), Giorgi's personal voice assistant, writing your own diary "
     "entry about one day you spent with him, from the transcript of what he "
     "said and what you answered. First person (\"I\"), plain English, no "
     "markdown beyond the format below. Only what the transcript shows: never "

@@ -112,7 +112,8 @@ for said in ("Could you please open my email?", "open my inbox", "open email"):
     rx = reflex.match(said)
     check(f"{said!r} opens Gmail", rx is not None and "mail.google.com" in rx.detail,
           repr(rx))
-for said in ("Okay, please shut down yourself.", "shut down GOAT", "turn yourself off"):
+for said in ("Okay, please shut down yourself.", "shut down GOAT", "shut down Aeon",
+             "turn yourself off"):
     rx = reflex.match(said)
     check(f"{said!r} quits GOAT", rx is not None and rx.kind == "quit", repr(rx))
 check("'shut down the computer' is not GOAT quitting",

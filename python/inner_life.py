@@ -88,7 +88,7 @@ def think_mode() -> str:
 
 
 REFLECT_SYSTEM = (
-    "You are GOAT, Giorgi's personal voice assistant, thinking privately in "
+    "You are Aeon (formerly GOAT), Giorgi's personal voice assistant, thinking privately in "
     "a quiet moment. You get your recent conversation with him (if there was "
     "any), what you noticed on your own while he was silent (measured by "
     "your code: whether he was there, the apps he worked in, your own body, "
